@@ -19,7 +19,7 @@ The speaker notes (in the file, one `<aside class="notes">` per slide) follow th
 | 1 Hook | 1 | The map zooms to the truck stop and the truck goes silent. The questions appear on their own. |
 | 2 Problem | 0 | |
 | 3 Solution | 2 | It opens on the kilometers-wide case; each click moves to the next case. |
-| 4 Demo | 0 | The video plays on its own. Do not click live. |
+| 4 Demo | 0 | The video starts on its own 2 seconds after the slide opens. Do not click live. |
 | 5 Business | 3 | |
 | 6 Team + ask | 0 | |
 | Thank you, B1, B2 | 0 | The "Thank you!" slide leads into the backup slides. |
@@ -38,7 +38,7 @@ It needs Chrome or Edge and an internet connection, and takes about two minutes.
 
 ## Still to add
 
-- The demo video: save the Streamlit screen recording as `demo.mp4` next to `bubblegrid-pitch.html`. It plays automatically on slide 4.
+- The demo video: save the Streamlit screen recording as `demo.mp4` next to `bubblegrid-pitch.html`. It starts 2 seconds after slide 4 opens.
 - QR codes on slides 4 and 6.
 - Saba's role and the mentor quote on slide 6 (fill it in, or delete the box).
 

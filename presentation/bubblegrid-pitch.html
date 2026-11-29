@@ -79,13 +79,13 @@ html,body,.reveal-viewport{background:#03050b!important;margin:0}
 /* demo */
 .demo h2{max-width:6.4em}
 .demo .lede{max-width:15em;font-size:21px}
-.screen{position:absolute;right:64px;top:168px;width:744px;height:418px;border-radius:6px;overflow:hidden;background:#060b16;border:1px solid rgba(150,195,255,.22);box-shadow:0 20px 60px rgba(0,0,0,.55)}
+.screen{position:absolute;right:64px;top:150px;width:816px;height:510px;border-radius:6px;overflow:hidden;background:#060b16;border:1px solid rgba(150,195,255,.22);box-shadow:0 20px 60px rgba(0,0,0,.55)}
 .screen video{width:100%;height:100%;object-fit:cover;display:block}
 .screen-empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;text-align:center;border:2px dashed rgba(150,195,255,.25);border-radius:6px;margin:10px}
 .screen-empty b{font:500 26px Saira,sans-serif;color:var(--ink)}
 .screen-empty span{font-size:16px;color:var(--dim);max-width:24em}
 .screen.has-video .screen-empty{display:none}
-.tags{position:absolute;left:14px;top:14px;display:flex;gap:8px}
+.tags{position:absolute;right:14px;bottom:14px;display:flex;gap:8px}
 .tag{padding:4px 10px;border-radius:4px;background:rgba(3,6,13,.8);font-size:14px;color:var(--ink)}
 .tag b{font:700 13px Saira,sans-serif;letter-spacing:.04em;margin-right:6px}
 .tag.real b{color:#3fdca0}.tag.sim b{color:var(--sodium)}
@@ -248,7 +248,7 @@ To be sure, we put a few anchors on fuel-station roofs, kilometers apart, about 
   <h2>Likely theft. Call the police.</h2>
   <p class="lede">A Kaunas truck stop: one parked truck goes silent, two trucks beside it briefly flag jamming, and the anchor stays clean.</p>
   <div class="screen">
-    <video data-autoplay muted loop playsinline preload="auto" src="demo.mp4"></video>
+    <video muted loop playsinline preload="auto" src="demo.mp4"></video>
     <div class="screen-empty"><span class="ph">Placeholder</span><b>Streamlit screen recording</b><span>Save the recording as demo.mp4 next to this file. It plays on its own.</span></div>
     <div class="tags"><span class="tag real"><b>REAL</b> signal recordings</span><span class="tag sim"><b>SIMULATED</b> fleet</span></div>
   </div>
@@ -730,6 +730,8 @@ Reveal.initialize({width:1280,height:720,margin:0,hash:false,center:false,transi
 Reveal.on('ready',()=>{if(EXP){document.documentElement.classList.add('export');const n=+EXP,sec=Reveal.getSlides()[n];Reveal.slide(n,0,sec?sec.querySelectorAll('.fragment').length-1:0)}setScene();cam={...to};from={...to};setProj();if(EXP)for(const k in fade)fade[k]=scene[k]?1:0;for(const n of['orbit','strip','region','regional','stopWide','stopNear','close','lone','orbit2'])prefetch(CAM[n],false);requestAnimationFrame(frame)});
 ['slidechanged','fragmentshown','fragmenthidden'].forEach(e=>Reveal.on(e,setScene));
 document.querySelectorAll('.screen video').forEach(v=>v.addEventListener('loadeddata',()=>v.parentElement.classList.add('has-video')));
+let demoT=0;function demoVideo(){clearTimeout(demoT);const cur=Reveal.getCurrentSlide();document.querySelectorAll('.screen video').forEach(v=>{v.pause();try{v.currentTime=0}catch(e){}if(!EXP&&cur&&cur.contains(v))demoT=setTimeout(()=>v.play().catch(()=>{}),2000)})}
+Reveal.on('slidechanged',demoVideo);Reveal.on('ready',demoVideo);
 }
 </script>
 </body>
