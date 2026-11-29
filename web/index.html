@@ -186,6 +186,20 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .light { width: 10px; height: 10px; border-radius: 50%; }
 .check .state { font-family: var(--display); font-size: 12.5px; color: var(--muted); }
 
+/* Captions: deck style, low left, over a dark left-to-right scrim */
+#scrim { position: absolute; z-index: 1; left: 0; bottom: 0; width: 62%; height: 60%; pointer-events: none;
+         background: linear-gradient(90deg, rgba(3, 6, 13, 0.82) 0%, rgba(3, 6, 13, 0.5) 45%, rgba(3, 6, 13, 0) 100%);
+         -webkit-mask-image: linear-gradient(0deg, #000 55%, transparent 100%); mask-image: linear-gradient(0deg, #000 55%, transparent 100%);
+         opacity: 0; transition: opacity 0.6s; }
+#scrim.on { opacity: 1; }
+#caption { position: absolute; z-index: 2; left: 40px; bottom: 140px; width: 660px; pointer-events: none; }
+#caption .cap { opacity: 0; transform: translateY(14px); transition: opacity 0.6s ease, transform 0.6s cubic-bezier(0.2, 0.7, 0.2, 1); }
+#caption .cap.on { opacity: 1; transform: none; }
+#caption .kicker { font-family: var(--display); font-size: 18px; font-weight: 500; color: var(--muted); margin-bottom: 8px; }
+#caption .text { font-family: var(--display); font-size: 42px; font-weight: 400; line-height: 1.12; letter-spacing: -0.005em; }
+#caption .text em { font-style: normal; color: var(--accent, var(--text)); }
+.lbl.truck .timer { font-weight: 400; color: var(--text); margin-left: 8px; padding: 1px 6px; border-radius: 3px; background: rgba(3, 6, 13, 0.75); }
+
 .maplibregl-canvas { cursor: default; }
 body.touring, body.touring * { cursor: none !important; }
 </style>
@@ -193,6 +207,8 @@ body.touring, body.touring * { cursor: none !important; }
 <body>
 <div id="map"></div>
 <div id="labels"></div>
+<div id="scrim"></div>
+<div id="caption"></div>
 
 <div id="brand" class="panel">
   <div class="fleetline">Baltic Freight · Dispatcher</div>
@@ -263,10 +279,43 @@ const CITIES = [
   ['Kaliningrad', 54.7104, 20.4522, true], ['Riga', 56.9496, 24.1052, true],
 ];
 const COUNTRY_LABEL = ['LITHUANIA', 55.47, 24.95];
-const PLAY_SECONDS = 20;
+const PLAY_SECONDS = 20;           // the whole night at normal playback speed
 const TOAST_MS = 6000;
 
-const S = { tf: 0, playing: false, pinned: null, filter: 'all', view: 'dispatcher', anchor: null };
+// Pacing during playback: at each event the clock holds still (ms), then runs
+// in slow motion (factor) until `slowUntil`. Theft gets the longest.
+const PACING = [
+  { at: '02:05:00', hold: 1600, slow: 0.45, slowUntil: '02:07:00' },   // regional
+  { at: '02:08:00', hold: 2600, slow: 0.18, slowUntil: '02:14:00' },   // theft
+  { at: '02:14:00', hold: 900,  slow: 0.6,  slowUntil: '02:15:00' },   // fault (camera visits BF-12)
+  { at: '02:16:00', hold: 1200, slow: 0.5,  slowUntil: '02:17:30' },   // spoofing
+];
+// Auto camera during playback (stops when you touch the map or timeline; Play resumes it).
+const AUTO_CAM = [
+  { at: '02:00:00', target: 'lithuania' },
+  { at: '02:05:00', target: 'regional' },
+  { at: '02:08:00', target: 'theft' },
+  { at: '02:14:00', target: 'fault' },
+  { at: '02:16:00', target: 'spoofing' },
+  { at: '02:22:00', target: 'lithuania' },
+];
+const CAM_MS = 2400;
+// Story captions, one at a time (low left).
+const CAPTIONS = [
+  { from: '02:00:00', to: '02:05:00', kicker: 'Lithuania, 02:00', text: "Baltic Freight's trucks on the road." },
+  { from: '02:05:00', to: '02:08:00', kicker: 'West Lithuania', accent: 'regional',
+    text: 'Many trucks hit across kilometers. The anchor is hit too. <em>Regional interference: keep driving.</em>' },
+  { from: '02:08:00', to: '02:14:00', kicker: 'Kaunas, A1 truck stop', accent: 'theft',
+    text: 'One parked truck goes silent. Only its neighbors flag noise. The anchor stays clean.' },
+  { from: '02:14:00', to: '02:16:00', kicker: 'Near Vievis', accent: 'fault',
+    text: 'BF-12 lost its fix, but nothing around it is jammed: <em>a device fault.</em>' },
+  { from: '02:16:00', to: '02:22:00', kicker: 'Klaipėda port', accent: 'spoofing',
+    text: 'The anchor sees faked Galileo signals: <em>positions here are untrusted.</em>' },
+];
+const easeInOutCubic = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+
+const S = { tf: 0, playing: false, pinned: null, filter: 'all', view: 'dispatcher', anchor: null,
+            autoCam: false, holdUntil: 0, regionalLevel: 0, captionOverride: null, captionUntil: 0 };
 let D = null, N = 0, uiKey = '';
 
 // ---------- map style: warm night lights at country zoom, night-graded imagery up close ----------
@@ -431,6 +480,11 @@ const $ = sel => document.querySelector(sel);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const lerp = (a, b, f) => a + (b - a) * f;
 const ease = x => 1 - Math.pow(1 - x, 3);
+function mixColor(a, b, k) {
+  const p = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const [x, y] = [p(a), p(b)];
+  return '#' + x.map((v, i) => Math.round(lerp(v, y[i], k)).toString(16).padStart(2, '0')).join('');
+}
 
 function km(a, b) {
   const r = 6371, p = Math.PI / 180;
@@ -549,13 +603,26 @@ function showOnMap(alertId) {
 }
 
 // ---------- frame: interpolated positions + bubbles ----------
+// Regional trucks of the event that is ending keep their amber while it fades out together.
+let regionalMembers = new Set(), lastRegionalBubble = null;
 function interpolatedTrucks() {
   const i0 = curIndex(), i1 = Math.min(N, i0 + 1), f = S.tf - i0;
   const bByKey = new Map(D.moments[i1].trucks.map(t => [t.key, t]));
+  const regionalNow = D.moments[i0].bubbles.some(b => b.status === 'regional');
+  if (regionalNow) regionalMembers = new Set(D.moments[i0].trucks.filter(t => t.status === 'regional').map(t => t.key));
   return D.moments[i0].trucks.map(t => {
     const n = bByKey.get(t.key) || t;
-    return { ...t, lat: lerp(t.lat, n.lat, f), lon: lerp(t.lon, n.lon, f) };
+    const fading = !regionalNow && S.regionalLevel > 0.01 && regionalMembers.has(t.key) && t.status === 'normal';
+    return { ...t, status: fading ? 'regional' : t.status, lat: lerp(t.lat, n.lat, f), lon: lerp(t.lon, n.lon, f) };
   });
+}
+// Silence timer: seconds since the truck's last report (display of the raw signal).
+function silentSeconds(key) {
+  for (let i = curIndex(); i >= 0; i--) {
+    const t = D.moments[i].trucks.find(x => x.key === key);
+    if (t && !t.silent) return Math.max(0, (S.tf - i) * D.meta.step_s);
+  }
+  return 0;
 }
 function bubbleKeys(list) {
   const seen = {};
@@ -576,7 +643,7 @@ function interpolatedBubbles(now) {
   const keys = new Set(out.map(b => b.key));
   for (const k of keys) if (!shownBubbles.has(k)) appeared.set(k, now);
   shownBubbles = keys;
-  for (const b of out) b.grow = ease(Math.min(1, (now - (appeared.get(b.key) ?? 0)) / 1400));
+  for (const b of out) b.grow = b.status === 'regional' ? 1 : ease(Math.min(1, (now - (appeared.get(b.key) ?? 0)) / 1400));
   return out;
 }
 
@@ -597,8 +664,12 @@ function truckStyle(t, sel) {
     s = { ...base, r: quiet ? 2 : 3.2, fill: c, fillOp: quiet ? 0.28 : 0.55, ring: c, ringOp: quiet ? 0 : 0.25, op: quiet ? 0.5 : 1 };
   } else if (t.status === 'theft') {
     s = { ...base, r: 7.5, fill: c, fillOp: 1, ring: c, ringOp: 0.8, op: 1, glow: 1, glowOp: 0.6, pulse: 1 };
-  } else {                                         // regional (calm), spoofing
-    s = { ...base, r: 5.5, fill: c, fillOp: 0.95, ring: c, ringOp: 0.5, op: 1, glow: 1, glowOp: t.status === 'regional' ? 0.3 : 0.4 };
+  } else if (t.status === 'regional') {            // calm; all regional trucks fade in and out together
+    const k = S.regionalLevel;
+    s = { ...base, r: lerp(3.2, 5.5, k), fill: mixColor(COLORS.normal, c, k), fillOp: lerp(0.55, 0.95, k),
+          ring: c, ringOp: 0.5 * k, op: 1, glow: k > 0.05 ? 1 : 0, glowOp: 0.3 * k };
+  } else {                                         // spoofing
+    s = { ...base, r: 5.5, fill: c, fillOp: 0.95, ring: c, ringOp: 0.5, op: 1, glow: 1, glowOp: 0.4 };
   }
   if (!matchesFilter(t.status) && !evidence) Object.assign(s, { fillOp: s.fillOp * 0.18, ringOp: s.ringOp * 0.18, op: s.op * 0.18, glow: 0, pulse: 0 });
   s.sort = SEVERITY[t.status] + (evidence ? 3.5 : 0) + (t.fleet === 'bf' ? 0.5 : 0);
@@ -659,7 +730,8 @@ function layoutLabels(trucks, styles, bubbles, anchorFeatures, sel) {
     if (t.fleet !== 'bf') return;
     const s = styles[i], incident = t.status !== 'normal' && matchesFilter(t.status);
     if (!(incident || t.key === sel)) { later.push([t, s]); return; }
-    const L = labelEl('t:' + t.key, 'truck', t.id, t.status === 'normal' ? COLORS.normal : COLORS[t.status]);
+    const timer = t.silent ? `<span class="timer">Silent ${Math.floor(silentSeconds(t.key) / 60)} min</span>` : '';
+    const L = labelEl('t:' + t.key, 'truck', t.id + timer, t.status === 'normal' ? COLORS.normal : COLORS[t.status]);
     const cands = besideDot(L, pos.get(t.key), s.r + (t.key === sel ? 11 : 4));
     show(L, cands.find(fits) || cands[0]);
   });
@@ -679,7 +751,7 @@ function layoutLabels(trucks, styles, bubbles, anchorFeatures, sel) {
         const p = map.project(offsetLatLon(b.lat, b.lon, b.radius_m * b.grow, ang));
         const dx = Math.sin(ang * Math.PI / 180), dy = -Math.cos(ang * Math.PI / 180);
         const r = { x: p.x + dx * (L.w / 2 + 8) - L.w / 2, y: p.y + dy * (L.h / 2 + 8) - L.h / 2, w: L.w, h: L.h };
-        if (fits(r)) { show(L, r); L.el.style.opacity = b.grow; placed = true; break; }
+        if (fits(r)) { show(L, r); L.el.style.opacity = b.status === 'regional' ? S.regionalLevel : b.grow; placed = true; break; }
       }
       if (placed) break;
     }
@@ -736,10 +808,16 @@ function renderMap(now) {
     type: 'Feature', geometry: { type: 'Point', coordinates: [t.lon, t.lat] }, properties: { key: t.key, ...styles[i] } })) });
 
   const glows = [], outlines = [];
+  // Regional area: no growing reveal; it fades in and out together with its trucks.
+  const reg = bubbles.find(b => b.status === 'regional');
+  if (reg) lastRegionalBubble = reg;
+  const regArea = reg || (S.regionalLevel > 0.01 ? lastRegionalBubble : null);
+  if (regArea) glows.push({ r: regArea.radius_m * 1.12, color: COLORS.regional, blur: 0.7,
+                            opacity: 0.22 * S.regionalLevel, lat: regArea.lat, lon: regArea.lon });
   for (const b of bubbles) {
     const g = b.grow;
     if (b.status === 'regional') {
-      glows.push({ r: b.radius_m * 1.12 * g, color: COLORS.regional, blur: 0.7, opacity: 0.22 * g, lat: b.lat, lon: b.lon });
+      continue;
     } else if (b.status === 'theft') {
       glows.push({ r: b.radius_m * 1.5 * g, color: COLORS.theft, blur: 1, opacity: 0.42 * g, lat: b.lat, lon: b.lon });
       outlines.push({ status: 'theft', opacity: g, geom: circlePolygon(b.lat, b.lon, b.radius_m * g) });
@@ -755,7 +833,9 @@ function renderMap(now) {
     type: 'Feature', geometry: o.geom, properties: { status: o.status, opacity: o.opacity } })) });
 
   const anchorFeatures = D.anchors.map(a => {
-    const st = m.anchors.find(x => x.id === a.id).status;
+    let st = m.anchors.find(x => x.id === a.id).status;
+    // the regional anchor changes colour together with the trucks
+    if (a.id === regionalAnchorId) st = S.regionalLevel > 0.5 ? 'jammed' : 'clean';
     return { type: 'Feature', geometry: { type: 'Point', coordinates: [a.lon, a.lat] },
              properties: { id: a.id, icon: `a-${st}${S.anchor === a.id ? '-sel' : ''}`, color: ANCHOR_COLORS[st], hidden: 0 } };
   });
@@ -889,7 +969,7 @@ function buildTimeline() {
     const r = track.getBoundingClientRect();
     S.tf = Math.max(0, Math.min(N, ((e.clientX - r.left) / r.width) * N));
   };
-  track.addEventListener('pointerdown', e => { S.playing = false; track.setPointerCapture(e.pointerId); setFromPointer(e); });
+  track.addEventListener('pointerdown', e => { S.playing = false; S.autoCam = false; track.setPointerCapture(e.pointerId); setFromPointer(e); });
   track.addEventListener('pointermove', e => { if (track.hasPointerCapture(e.pointerId)) setFromPointer(e); });
   track.addEventListener('pointerup', e => { track.releasePointerCapture(e.pointerId); S.tf = Math.round(S.tf); });
 }
@@ -945,7 +1025,81 @@ function flyToTruck(key, duration = 2400) {
   else map.flyTo({ center: f.center, zoom: f.zoom, duration, essential: true, curve: 1.5 });
 }
 const fitLithuania = (duration = 0) => map.fitBounds(LITHUANIA, { padding: 0, duration, essential: true });
-function togglePlay() { if (S.playing) { S.playing = false; return; } if (S.tf >= N) S.tf = 0; S.playing = true; }
+function togglePlay() {
+  if (S.playing) { S.playing = false; return; }
+  if (S.tf >= N) S.tf = 0;
+  S.playing = true;
+  S.autoCam = true;                       // Play resumes the auto camera
+  const cam = [...CAMS].reverse().find(c => c.i <= S.tf);
+  if (cam) autoFly(cam.target);
+}
+
+// ---------- playback pacing, auto camera, captions ----------
+let PACE = [], CAMS = [], CAPS = [], regionalAnchorId = null;
+function preparePlayback() {
+  PACE = PACING.map(p => ({ ...p, i: indexOfTime(p.at), until: indexOfTime(p.slowUntil) }));
+  CAMS = AUTO_CAM.map(c => ({ ...c, i: indexOfTime(c.at) }));
+  CAPS = CAPTIONS.map(c => ({ ...c, from_i: indexOfTime(c.from), to_i: indexOfTime(c.to) }));
+  const reg = D.moments.find(m => m.bubbles.some(b => b.status === 'regional'));
+  regionalAnchorId = reg ? reg.bubbles.find(b => b.status === 'regional').anchors[0] : null;
+}
+function boundsOf(points, padM = 0) {
+  const lats = points.map(p => p.lat), lons = points.map(p => p.lon);
+  const dLat = padM / 111320, dLon = padM / (111320 * Math.cos(lats[0] * Math.PI / 180));
+  return [[Math.min(...lons) - dLon, Math.min(...lats) - dLat], [Math.max(...lons) + dLon, Math.max(...lats) + dLat]];
+}
+function cameraFor(target, i = curIndex()) {
+  // look a little ahead so the camera arrives with the event
+  const m = D.moments[Math.min(N, i + 1)];
+  const bubble = st => m.bubbles.find(b => b.status === st) || D.moments.find(x => x.bubbles.some(b => b.status === st))?.bubbles.find(b => b.status === st);
+  if (target === 'regional') { const b = bubble('regional'); return b && { bounds: boundsOf([b], b.radius_m * 1.1), padding: 30 }; }
+  if (target === 'theft') {
+    const b = bubble('theft'), a = b && D.anchors.find(x => x.id === b.anchors[0]);
+    return b && { bounds: boundsOf(a ? [b, a] : [b], 350), padding: { top: 60, bottom: 40, left: 60, right: 60 } };
+  }
+  if (target === 'spoofing') { const b = bubble('spoofing'); return b && { bounds: boundsOf([b], b.radius_m * 1.3), padding: 30 }; }
+  if (target === 'fault') {
+    const c = Object.values(m.incidents).find(x => x.status === 'fault');
+    return c && { center: [c.lon, c.lat], zoom: 11.5 };
+  }
+  return { bounds: LITHUANIA, padding: 10 };
+}
+function autoFly(target, duration = CAM_MS) {
+  const c = cameraFor(target);
+  if (!c) return;
+  const opts = { duration, easing: easeInOutCubic, essential: true };
+  if (c.bounds) map.fitBounds(c.bounds, { ...opts, padding: c.padding });
+  else map.easeTo({ ...opts, center: c.center, zoom: c.zoom });
+}
+function advancePlayback(now, dt) {
+  if (!S.playing || now < S.holdUntil) return;
+  let speed = N / PLAY_SECONDS;
+  for (const p of PACE) if (S.tf >= p.i && S.tf < p.until) speed = Math.min(speed, (N / PLAY_SECONDS) * p.slow);
+  const before = S.tf;
+  S.tf = Math.min(N, S.tf + (dt / 1000) * speed);
+  for (const p of PACE) if (before < p.i && S.tf >= p.i) { S.tf = p.i; S.holdUntil = now + p.hold; }
+  if (S.autoCam) for (const c of CAMS) if (before < c.i && S.tf >= c.i) autoFly(c.target);
+  if (S.tf >= N) { S.playing = false; if (S.autoCam) autoFly('lithuania'); }
+}
+let capKey = null;
+function updateCaption(now) {
+  let cap = null;
+  if (S.captionOverride) cap = S.captionOverride;
+  else if (S.playing || tour) cap = CAPS.find(c => S.tf >= c.from_i && S.tf < c.to_i) || null;
+  const key = cap ? cap.kicker + cap.text : '';
+  if (key === capKey) return;
+  capKey = key;
+  const box = $('#caption');
+  const old = box.querySelector('.cap');
+  if (old) { old.classList.remove('on'); setTimeout(() => old.remove(), 600); }
+  $('#scrim').classList.toggle('on', !!cap);
+  if (!cap) return;
+  const el = document.createElement('div');
+  el.className = 'cap';
+  el.style.setProperty('--accent', cap.accent ? COLORS[cap.accent] : 'var(--text)');
+  el.innerHTML = (cap.kicker ? `<div class="kicker">${esc(cap.kicker)}</div>` : '') + `<div class="text">${cap.text}</div>`;
+  setTimeout(() => { box.appendChild(el); void el.offsetWidth; el.classList.add('on'); }, old ? 350 : 0);
+}
 
 // ---------- demo tour (press D, Esc stops) ----------
 let tour = null;
@@ -1017,8 +1171,10 @@ function wire() {
   });
   document.querySelectorAll('.toggle button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
   $('#play').addEventListener('click', togglePlay);
-  $('#zoom-in').addEventListener('click', () => map.zoomIn({ duration: 400 }));
-  $('#zoom-out').addEventListener('click', () => map.zoomOut({ duration: 400 }));
+  $('#zoom-in').addEventListener('click', () => { S.autoCam = false; map.zoomIn({ duration: 400 }); });
+  $('#zoom-out').addEventListener('click', () => { S.autoCam = false; map.zoomOut({ duration: 400 }); });
+  // touching the map stops the auto camera until Play is pressed again
+  map.on('movestart', e => { if (e.originalEvent && !tour) S.autoCam = false; });
   map.on('click', e => {
     const anchor = map.queryRenderedFeatures(e.point, { layers: ['anchor-hit'] })[0];
     const hit = map.queryRenderedFeatures(e.point, { layers: ['truck-hit'] })[0];
@@ -1053,12 +1209,14 @@ function applyUrlState() {
 
 let lastNow = performance.now();
 function frame(now) {
-  if (S.playing) {
-    S.tf = Math.min(N, S.tf + ((now - lastNow) / 1000) * (N / PLAY_SECONDS));
-    if (S.tf >= N) S.playing = false;
-  }
+  const dt = Math.min(100, now - lastNow);
   lastNow = now;
+  advancePlayback(now, dt);
+  // regional trucks, area and anchor change colour together (about 0.8 s)
+  const regionalNow = moment().bubbles.some(b => b.status === 'regional');
+  S.regionalLevel = Math.max(0, Math.min(1, S.regionalLevel + (regionalNow ? 1 : -1) * dt / 800));
   updateAlerts(now);
+  updateCaption(now);
   renderUi();
   renderMap(now);
   renderTimeline();
@@ -1074,6 +1232,7 @@ async function start() {
   fitLithuania();
   addDataLayers();
   buildAlerts();
+  preparePlayback();
   buildTimeline();
   wire();
   applyUrlState();
