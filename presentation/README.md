@@ -22,7 +22,7 @@ The speaker notes (in the file, one `<aside class="notes">` per slide) follow th
 | 4 Demo | 0 | The video plays on its own. Do not click live. |
 | 5 Business | 3 | |
 | 6 Team + ask | 0 | |
-| Backup, B1, B2 | 0 | |
+| Thank you, B1, B2 | 0 | The "Thank you!" slide leads into the backup slides. |
 
 That is 11 presses from slide 1 to slide 6.
 
@@ -40,7 +40,7 @@ It needs Chrome or Edge and an internet connection, and takes about two minutes.
 
 - The demo video: save the Streamlit screen recording as `demo.mp4` next to `bubblegrid-pitch.html`. It plays automatically on slide 4.
 - QR codes on slides 4 and 6.
-- Saba's photo and role, and the mentor quote on slide 6 (fill it in, or delete the box).
+- Saba's role and the mentor quote on slide 6 (fill it in, or delete the box).
 
 ## Credits
 
