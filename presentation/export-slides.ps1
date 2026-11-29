@@ -4,7 +4,7 @@
 # Run:  powershell -ExecutionPolicy Bypass -File .\export-slides.ps1
 $deck   = Join-Path $PSScriptRoot 'bubblegrid-pitch.html'
 $out    = Join-Path $PSScriptRoot 'slides'
-$slides = 9
+$slides = 10
 $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
             "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $chrome) { throw 'Chrome or Edge not found.' }
