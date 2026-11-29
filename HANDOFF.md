@@ -17,7 +17,18 @@ size of the "interference bubble". No new hardware on trucks.
   ~2 km away clean); BF-07 driven away from 02:20 (engine on, CAN speed,
   position frozen); fault BF-12 near Vievis from 02:10 (no fix, no
   jamming); spoofing 02:15–02:25 at Klaipėda port (anchor A01 checks = 0).
+- Theft event (current): from 02:08 BF-07 goes SILENT (no records 02:08–02:20,
+  GPS and mobile jammed together). X-01 (~35 m, jamming 2) and X-02 (~70 m,
+  jamming 1) flag jamming 02:08–02:13:30 and keep 4G; X-27 (02:08) and X-24
+  (02:10) pass on the A1 and flag noise ~200 m away; A05 2 km away clean.
+  BF-07 reappears at 02:20 driven away (moving while invisible).
 - classifier.py: plain rules, applied in this order (as in the code):
+  0. Silent truck (missed its 30 s report) + trucks within 1 km of its last
+     position flagged jamming since then + no jammed truck 1–30 km away →
+     theft ("Call the police."). Those trucks are evidence and stay normal.
+     Bubble = farthest flagging truck (≈ 200 m). High if the nearest anchor
+     is clean and ≥ 2 trucks flagged. A silent truck with no such evidence
+     → fault, low ("may just be out of mobile coverage").
   1. Group jammed trucks (jamming ≥ 1) by chaining neighbours within 60 km.
      - Group wider than 5 km → regional. Confidence: high if ≥ 3 trucks
        and a jammed anchor in the area, medium if only one of those, else low.
@@ -41,7 +52,7 @@ size of the "interference bubble". No new hardware on trucks.
      with jamming = 0 → spoofing (overrides fault); jammed trucks keep their
      jamming verdict. High if both checks fail, else medium.
   Everything else → normal.
-- test_classifier.py: 17 tests, all pass.
+- test_classifier.py: 24 tests, all pass.
 - Column gnss_fix renamed to gnss_status with Teltonika AVL 69 values
   (1 = GNSS ON with fix, 2 = GNSS ON without fix). The classifier reads it
   as fix / no fix; all verdicts unchanged (night.json identical).
