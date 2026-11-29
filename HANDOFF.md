@@ -17,14 +17,30 @@ size of the "interference bubble". No new hardware on trucks.
   ~2 km away clean); BF-07 driven away from 02:20 (engine on, CAN speed,
   position frozen); fault BF-12 near Vievis from 02:10 (no fix, no
   jamming); spoofing 02:15–02:25 at Klaipėda port (anchor A01 checks = 0).
-- classifier.py: rules in order — spoofing (anchor osnma_ok=0 or
-  gps_galileo_agree=0, 10 km zone, only trucks with jamming=0) → group
-  jammed trucks by 60 km chaining → regional (radius > 5 km or jammed
-  anchors > 20 km apart) → theft (stationary trucks ≥ 2 min within 300 m,
-  surroundings clean; or engine on + CAN speed > 0 + frozen position,
-  except inside regional zones) → fault (no fix, no jamming, neighbours
-  fine) → jammed but unclear = regional low/medium, never normal → normal.
-  Passing trucks that briefly flag 1 stay normal but become evidence.
+- classifier.py: plain rules, applied in this order (as in the code):
+  1. Group jammed trucks (jamming ≥ 1) by chaining neighbours within 60 km.
+     - Group wider than 5 km → regional. Confidence: high if ≥ 3 trucks
+       and a jammed anchor in the area, medium if only one of those, else low.
+     - Compact group (< 5 km) → its stationary trucks are theft. Stationary
+       = same position ≥ 2 min and speed 0 at its last fix. No distance
+       limit between them; the bubble radius is their spread (min 50 m).
+       Confidence: high if parked ≥ 5 min and the nearest anchor (≤ 30 km)
+       is clean, medium if one of those, else low. Moving trucks that
+       flagged jamming within 1 km in the last 2 min stay normal and are
+       added as a reason ("a passing truck also flagged noise 299 m away").
+  2. Moving while invisible: jamming ≥ 1 + engine on + CAN speed > 0 +
+     position frozen ≥ 1 min → theft, high. Not applied inside a regional
+     group (driving through regional jamming looks the same).
+  3. Any other jammed truck → regional: medium if other jamming or a jammed
+     anchor is within 100 km, else low ("Unclear. Call the driver.").
+     A jammed truck is never normal, except one driving past a theft bubble.
+  4. Fault: no fix and no jamming flag. High if ≥ 2 fine trucks within
+     30 km and no fix for ≥ 2 min, medium if ≥ 1 fine truck, else low.
+  5. Spoofing: an anchor with osnma_ok = 0 or gps_galileo_agree = 0
+     (-1 = jammed, cannot be checked, does not count). Trucks within 10 km
+     with jamming = 0 → spoofing (overrides fault); jammed trucks keep their
+     jamming verdict. High if both checks fail, else medium.
+  Everything else → normal.
 - test_classifier.py: 17 tests, all pass.
 - Column gnss_fix renamed to gnss_status with Teltonika AVL 69 values
   (1 = GNSS ON with fix, 2 = GNSS ON without fix). The classifier reads it
