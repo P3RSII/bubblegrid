@@ -66,9 +66,9 @@ ROUTES = {
         (55.380, 23.150),  # 6 Raseiniai
         (55.150, 23.550),  # 7
         (54.950, 23.850),  # 8 Kaunas west
-        (54.900, 23.980),  # 9
-        (54.872, 24.060),  # 10 Kaunas rest stop
-        (54.860, 24.400),  # 11 Kaišiadorys
+        (54.92788, 24.03939),  # 9 Kaunas east, where the A1 motorway starts
+        (54.88558, 24.18340),  # 10 A1 rest stop at Vosyliškės (real road geometry)
+        (54.82522, 24.40000),  # 11 near Kaišiadorys
         (54.780, 24.800),  # 12 Vievis
         (54.700, 25.100),  # 13
         (54.690, 25.220),  # 14 Vilnius
@@ -106,12 +106,24 @@ ROUTES = {
     ],
 }
 
+# Extra shape points so trucks follow the real A1 east of Kaunas (taken from
+# OpenStreetMap motorway geometry). VIA[(route, i)] lies between waypoint i
+# and i + 1; waypoint numbers used by the truck plans do not change.
+VIA = {
+    ("A1", 9): [(54.92733, 24.05), (54.92667, 24.06), (54.92489, 24.07), (54.92062, 24.08),
+                (54.91824, 24.09), (54.91266, 24.10), (54.90990, 24.11), (54.90643, 24.12),
+                (54.90305, 24.13), (54.89853, 24.14), (54.89550, 24.15), (54.88912, 24.17)],
+    ("A1", 10): [(54.88122, 24.20), (54.87820, 24.21), (54.86462, 24.26), (54.86001, 24.27),
+                 (54.85896, 24.28), (54.84871, 24.32), (54.84206, 24.34), (54.83793, 24.36),
+                 (54.83048, 24.38)],
+}
+
 ANCHORS = [
     ("A01", "Klaipėda port", 55.700, 21.135),
     ("A02", "Klaipėda–Gargždai (A1)", 55.685, 21.400),
     ("A03", "Kryžkalnis (A1/A12)", 55.530, 22.905),
     ("A04", "Kaunas west (A1)", 54.950, 23.800),
-    ("A05", "Kaunas east (A1)", 54.885, 24.085),
+    ("A05", "Kaunas east (A1)", 54.8945, 24.155),
     ("A06", "Vilnius west (A1)", 54.720, 25.050),
     ("A07", "Marijampolė (Via Baltica)", 54.560, 23.350),
     ("A08", "Panevėžys (Via Baltica)", 55.730, 24.330),
@@ -127,8 +139,9 @@ ANCHORS = [
 REGIONAL = dict(lat=55.35, lon=21.85, radius_km=50, edge_km=6,
                 start=at(2, 5), end=at(2, 20), anchor="A02")
 
-# 2. Thief's jammer at the Kaunas rest stop (point source, ~150 m bubble).
-JAMMER = dict(lat=54.8725, lon=24.0610, jam_m=200, noise_m=400,
+# 2. Thief's jammer in the truck parking of the A1 rest stop at Vosyliškės,
+#    east of Kaunas (point source; the parked trucks are within ~100 m).
+JAMMER = dict(lat=54.88623, lon=24.18347, jam_m=200, noise_m=400,
               start=at(2, 8), end=NIGHT_END + STEP)
 
 # 2b. From 02:20 the thieves drive BF-07 away along A1 towards Vilnius.
@@ -152,7 +165,8 @@ def active(event, t):
 
 # --- Trucks ----------------------------------------------------------------
 
-REST_STOP_KAUNAS = [(54.8728, 24.0612), (54.8724, 24.0622), (54.8733, 24.0605)]
+# Truck parking beside the A1 at Vosyliškės, about 70 m north of the carriageway.
+REST_STOP_KAUNAS = [(54.88627, 24.18345), (54.88635, 24.18295), (54.88607, 24.18402)]
 PORT_KLAIPEDA = [(55.7050, 21.1300), (55.6990, 21.1270), (55.7080, 21.1350),
                  (55.6960, 21.1330)]
 
@@ -160,7 +174,7 @@ PORT_KLAIPEDA = [(55.7050, 21.1300), (55.6990, 21.1270), (55.7080, 21.1350),
 #   ("park", lat, lon)
 #   ("drive", route, start_waypoint, direction (+1/-1), speed_kmh or None)
 BALTIC_FREIGHT = [
-    ("BF-01", ("drive", "A1", 8, +1, 82)),
+    ("BF-01", ("drive", "A1", 8, +1, 81.6)),          # passes the jammer ~300 m, 02:17
     ("BF-02", ("drive", "A1", 2, +1, 80)),            # into regional zone
     ("BF-03", ("park", *PORT_KLAIPEDA[0])),            # spoofing at port
     ("BF-04", ("drive", "A12", 3, +1, 78)),           # Tauragė, regional
@@ -201,18 +215,28 @@ OTHER_FLEETS = [
     ("X-21", ("drive", "A9", 2, -1, None)),
     ("X-22", ("drive", "A12", 0, +1, None)),
     ("X-23", ("drive", "A1", 10, +1, None)),
-    ("X-24", ("drive", "A1", 11, -1, 80)),            # passes the jammer ~02:20
+    ("X-24", ("drive", "A1", 11, -1, 86.9)),          # passes the jammer ~300 m, 02:10
     ("X-25", ("park", 55.7030, 24.3330)),
     ("X-26", ("park", 54.9480, 23.8050)),
-    ("X-27", ("drive", "A1", 8, +1, 78)),             # passes the jammer ~02:12
+    ("X-27", ("drive", "A1", 8, +1, 75.0)),           # passes the jammer ~300 m, 02:18
     ("X-28", ("drive", "VIA_BALTICA", 2, +1, None)),
     ("X-29", ("drive", "A9", 0, +1, None)),
     ("X-30", ("park", 55.5320, 22.9100)),              # Kryžkalnis truck stop
 ]
 
 
+def expanded_route(route):
+    """Route points including VIA shape points, and where each waypoint sits."""
+    pts, waypoint_at = [], []
+    for i, wp in enumerate(ROUTES[route]):
+        waypoint_at.append(len(pts))
+        pts.append(wp)
+        pts += VIA.get((route, i), [])
+    return pts, waypoint_at
+
+
 def route_points(route, direction):
-    pts = ROUTES[route]
+    pts, _ = expanded_route(route)
     return pts if direction > 0 else list(reversed(pts))
 
 
@@ -243,7 +267,9 @@ def start_km_of(plan):
         return 0.0
     _, route, wp, direction, _ = plan
     pts = route_points(route, direction)
-    idx = wp if direction > 0 else len(pts) - 1 - wp
+    idx = expanded_route(route)[1][wp]
+    if direction < 0:
+        idx = len(pts) - 1 - idx
     return sum(distance_km(*a, *b) for a, b in zip(pts[:idx], pts[1:idx + 1]))
 
 

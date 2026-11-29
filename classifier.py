@@ -332,7 +332,8 @@ def classify_invisible(r, hist, anchors, result):
     if anchor is not None and anchor["status"] == "clean":
         reasons.append(f"Anchor {anchor['name']}, {dist(r, anchor):.1f} km from "
                        f"the last position, is clean")
-    result[r["id"]] = verdict("theft", "high", reasons)
+    result[r["id"]] = verdict("theft", "high", reasons,
+                              headline="Moving while invisible to GPS")
 
 
 def classify_isolated(r, jammed, anchors, result):
@@ -473,6 +474,11 @@ def classify_at(night, t):
             classify_spoofing(a, hist, now, result, areas)
 
     return result, areas
+
+
+def classify_moment(night, t):
+    """One 30-second moment of the night: (verdicts by truck_id, areas)."""
+    return classify_at(night, t)
 
 
 if __name__ == "__main__":

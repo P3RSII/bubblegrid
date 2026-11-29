@@ -1,0 +1,1109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BubbleGrid · Dispatcher</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@300;400;500&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet">
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<style>
+/* Colours: only those in DESIGN-BRIEF.md (plus the two map line tones from the review) */
+:root {
+  --page: #070B14;
+  --panel: rgba(12, 19, 34, 0.92);   /* #0C1322 at 92% */
+  --border: #1C2638;
+  --text: #E8EDF5;
+  --muted: #8B97A8;
+  --normal: rgba(232, 237, 245, 0.6);
+  --regional: #E8B04B;
+  --theft: #FF7A59;
+  --fault: #7D8794;
+  --spoofing: #A78BFA;
+  --anchor: #6EE7C5;
+  --radius: 12px;
+  --display: 'Exo 2', sans-serif;
+  --body: 'IBM Plex Sans', sans-serif;
+  --mono: 'IBM Plex Mono', monospace;
+  --side-w: 420px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: var(--page); color: var(--text); font-family: var(--body);
+       font-size: 14px; -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+#map { position: absolute; inset: 0; background: var(--page); }
+
+.panel { position: absolute; z-index: 2; background: var(--panel); border: 1px solid var(--border);
+         border-radius: var(--radius); }
+.eyebrow { font-size: 11px; font-weight: 500; letter-spacing: 0.14em; text-transform: uppercase; color: var(--muted); }
+.mono { font-family: var(--mono); }
+
+/* 1. Brand + clock */
+#brand { top: 24px; left: 24px; width: 292px; padding: 18px 20px; }
+.wordmark { font-family: var(--display); font-weight: 500; font-size: 26px; letter-spacing: 0.01em; line-height: 1; }
+.fleetline { margin-top: 6px; color: var(--muted); font-size: 13.5px; }
+.clock { margin-top: 16px; display: flex; align-items: baseline; gap: 10px; }
+#clock { font-family: var(--mono); font-size: 26px; letter-spacing: 0.02em; }
+.clock .date { font-family: var(--mono); color: var(--muted); font-size: 13px; }
+.badge { display: inline-block; margin-top: 14px; padding: 5px 9px; border: 1px solid var(--border);
+         border-radius: 6px; font-size: 10.5px; font-weight: 500; letter-spacing: 0.16em; color: var(--muted); }
+
+/* 2. Filter chips: between the left panel and the sidebar, never covered */
+#chips { position: absolute; z-index: 3; top: 24px; left: 340px; right: calc(var(--side-w) + 48px);
+         display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.chip { height: 36px; padding: 0 13px; display: flex; align-items: center; gap: 8px;
+        background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+        font-size: 13px; font-weight: 500; white-space: nowrap; }
+.chip:hover { border-color: #2A3A55; }
+.chip.active { background: var(--border); border-color: rgba(232, 237, 245, 0.5); }
+.chip .count { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.chip .dot { width: 7px; height: 7px; border-radius: 50%; }
+.chip-note { align-self: center; font-size: 12px; color: var(--muted); padding: 0 4px; }
+
+/* 1b. Alerts: theft banner + toasts, under the chips */
+#alerts { position: absolute; z-index: 3; top: 72px; left: 340px; right: calc(var(--side-w) + 48px);
+          display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
+.banner, .toast { pointer-events: auto; background: var(--panel); border: 1px solid var(--border);
+                  border-left: 3px solid var(--theft); border-radius: var(--radius); }
+.banner { width: min(620px, 100%); padding: 14px 16px 14px 18px; display: grid;
+          grid-template-columns: 1fr auto; gap: 4px 18px; align-items: center; }
+.banner .b-eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 0.16em; color: var(--theft); }
+.banner .b-line { font-size: 15px; }
+.banner .b-line .mono { font-size: 14px; }
+.banner .b-action { font-size: 13.5px; color: var(--muted); }
+.banner .b-buttons { grid-row: 1 / span 3; grid-column: 2; display: flex; flex-direction: column; gap: 6px; }
+.btn { height: 32px; padding: 0 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 13px;
+       font-weight: 500; white-space: nowrap; }
+.btn:hover, .btn.pressed { background: var(--border); }
+.btn.primary { border-color: rgba(255, 122, 89, 0.6); color: var(--text); }
+.btn.quiet { color: var(--muted); }
+.toast { width: min(500px, 100%); padding: 9px 14px; display: flex; gap: 12px; align-items: baseline;
+         transition: opacity 0.4s; }
+.toast .t-eyebrow { font-size: 10.5px; font-weight: 600; letter-spacing: 0.14em; white-space: nowrap; }
+.toast .t-line { font-size: 13px; color: var(--text); }
+.toast.fading { opacity: 0; }
+#flash { position: fixed; inset: 0; z-index: 5; pointer-events: none; opacity: 0;
+         box-shadow: inset 0 0 0 2px rgba(255, 122, 89, 0.9), inset 0 0 140px rgba(255, 122, 89, 0.28); }
+#flash.on { animation: flash 1.8s ease-out; }
+@keyframes flash { 0% { opacity: 0; } 12% { opacity: 1; } 35% { opacity: 0.35; } 50% { opacity: 0.9; } 100% { opacity: 0; } }
+
+/* 3. Sidebar: needs attention + incident card, full height down to the timeline */
+#side { top: 24px; right: 24px; bottom: 128px; width: var(--side-w); display: flex; flex-direction: column; overflow: hidden; }
+.side-head { display: flex; justify-content: space-between; align-items: baseline; padding: 18px 20px 10px; flex: 0 0 auto; }
+.side-head .n { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+#list { padding: 0 8px 8px; overflow: auto; flex: 0 1 auto; max-height: 40%; }
+.row { width: 100%; display: grid; grid-template-columns: 14px 58px 1fr auto; align-items: center;
+       gap: 8px; height: 40px; padding: 0 12px; border-radius: 8px; text-align: left; }
+.row:hover { background: rgba(28, 38, 56, 0.55); }
+.row.selected { background: var(--border); }
+.row .dot { width: 9px; height: 9px; border-radius: 50%; }
+.row .dot.ring { background: none !important; border: 2px solid var(--fault); }
+.row .id { font-family: var(--mono); font-size: 13px; }
+.row .place { color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .mins { font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.list-note { padding: 6px 12px 2px; font-size: 12.5px; color: var(--muted); }
+.empty { padding: 4px 12px 10px; color: var(--muted); font-size: 13.5px; }
+#card { border-top: 1px solid var(--border); padding: 20px 20px 20px; flex: 1 1 auto; overflow: auto; }
+.card-body { border-left: 3px solid var(--muted); padding: 2px 0 2px 16px; }
+.card-top { display: flex; gap: 10px; align-items: baseline; color: var(--muted); font-size: 13px; }
+.card-top .id { font-family: var(--mono); color: var(--text); font-size: 13px; }
+.card-top .auto { margin-left: auto; font-size: 10.5px; letter-spacing: 0.14em; }
+.verdict { font-family: var(--display); font-weight: 300; font-size: 38px; line-height: 1.08; margin-top: 8px; }
+.headline { font-family: var(--display); font-size: 18px; margin-top: 4px; }
+.conf { margin-top: 10px; font-size: 11px; font-weight: 600; letter-spacing: 0.16em; }
+.action { margin-top: 12px; font-size: 16px; line-height: 1.4; }
+.why { margin-top: 18px; }
+.reasons { margin: 8px 0 0; padding: 0; list-style: none; }
+.reasons li { color: var(--muted); font-size: 13px; line-height: 1.45; padding: 2px 0; }
+.measure { margin-top: 14px; font-family: var(--mono); font-size: 13px; }
+
+/* 5. Timeline */
+#timeline { bottom: 46px; left: 50%; transform: translateX(-50%); width: 760px; height: 66px;
+            display: flex; align-items: center; gap: 16px; padding: 0 22px 0 14px; }
+#play { width: 38px; height: 38px; border: 1px solid var(--border); border-radius: 8px; display: grid; place-items: center; flex: 0 0 auto; }
+#play:hover { border-color: #2A3A55; }
+#play svg { width: 14px; height: 14px; fill: var(--text); }
+#tl-time { font-family: var(--mono); font-size: 13px; width: 66px; flex: 0 0 auto; }
+#track { position: relative; flex: 1; height: 40px; cursor: pointer; touch-action: none; }
+#track .rail { position: absolute; left: 0; right: 0; top: 13px; height: 2px; background: var(--border); }
+#track .fill { position: absolute; left: 0; top: 13px; height: 2px; background: var(--muted); }
+#track .handle { position: absolute; top: 8px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--text); }
+#track .tick { position: absolute; top: 4px; width: 2px; height: 20px; margin-left: -1px; border-radius: 1px; }
+#track .axis { position: absolute; top: 25px; font-family: var(--mono); font-size: 10.5px; color: var(--muted); transform: translateX(-50%); }
+
+/* 6. Legend + view toggle */
+#legend { bottom: 46px; left: 24px; width: 292px; padding: 16px 18px; }
+.legend-grid { display: grid; gap: 7px; margin-top: 10px; }
+.legend-item { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.ldot { width: 9px; height: 9px; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 0 0 2px var(--page); }
+.ldot.ring { background: none !important; border: 2px solid var(--fault); }
+.ldiamond { width: 8px; height: 8px; transform: rotate(45deg); border: 1.5px solid var(--anchor); margin: 0 0.5px; flex: 0 0 auto; }
+.toggle { display: grid; grid-template-columns: 1fr 1fr; margin-top: 14px; border: 1px solid var(--border); border-radius: 8px; padding: 2px; }
+.toggle button { height: 30px; border-radius: 6px; font-size: 12.5px; color: var(--muted); }
+.toggle button.active { background: var(--border); color: var(--text); }
+
+/* 7. Zoom */
+#zoom { right: 24px; bottom: 46px; width: 40px; display: flex; flex-direction: column; overflow: hidden; }
+#zoom button { height: 33px; font-size: 19px; line-height: 1; }
+#zoom button + button { border-top: 1px solid var(--border); }
+#zoom button:hover { background: rgba(28, 38, 56, 0.55); }
+
+/* 8. Footnote and attribution: separate lines */
+#foot, #attr { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); white-space: nowrap; color: var(--muted); }
+#foot { bottom: 24px; font-size: 12px; }
+#attr { bottom: 7px; font-size: 10.5px; opacity: 0.75; }
+
+/* Map text: HTML labels placed with collision checks */
+#labels { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.lbl { position: absolute; left: 0; top: 0; visibility: hidden; white-space: nowrap; will-change: transform; }
+.lbl.truck { font-family: var(--mono); font-size: 11px; color: var(--muted); line-height: 14px; }
+.lbl.truck.incident { font-weight: 500; }
+.lbl.city { font-size: 12.5px; color: var(--muted); letter-spacing: 0.02em; line-height: 15px;
+            text-shadow: 0 0 3px var(--page), 0 0 3px var(--page); }
+.lbl.city.foreign { font-size: 11.5px; opacity: 0.6; }
+.lbl.pill { display: flex; align-items: center; gap: 7px; height: 24px; padding: 0 11px;
+            background: var(--panel); border: 1px solid var(--border); border-radius: 12px; font-size: 12px; }
+.lbl.pill .pdot { width: 7px; height: 7px; border-radius: 50%; }
+
+/* Anchor popup */
+.bg-popup .maplibregl-popup-content { background: var(--panel); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 14px 16px; color: var(--text); font-family: var(--body); box-shadow: none; }
+.bg-popup.maplibregl-popup-anchor-bottom .maplibregl-popup-tip { border-top-color: var(--border); }
+.bg-popup.maplibregl-popup-anchor-top .maplibregl-popup-tip { border-bottom-color: var(--border); }
+.bg-popup.maplibregl-popup-anchor-left .maplibregl-popup-tip { border-right-color: var(--border); }
+.bg-popup.maplibregl-popup-anchor-right .maplibregl-popup-tip { border-left-color: var(--border); }
+.maplibregl-popup { z-index: 2; }
+.pop-name { font-size: 14px; font-weight: 500; }
+.pop-status { margin-top: 4px; font-size: 13px; }
+.pop-dist { margin-top: 2px; font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.checks { margin-top: 12px; display: grid; gap: 7px; }
+.check { display: grid; grid-template-columns: 12px 1fr auto; gap: 10px; align-items: center; font-size: 12.5px; }
+.light { width: 10px; height: 10px; border-radius: 50%; }
+.check .state { font-family: var(--mono); font-size: 11.5px; color: var(--muted); }
+
+.maplibregl-canvas { cursor: default; }
+body.touring, body.touring * { cursor: none !important; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="labels"></div>
+
+<div id="brand" class="panel">
+  <div class="wordmark">BubbleGrid</div>
+  <div class="fleetline">Baltic Freight · Dispatcher</div>
+  <div class="clock"><span id="clock">02:00:00</span><span class="date">3 Nov</span></div>
+  <div class="badge">SIMULATED FLEET DATA</div>
+</div>
+
+<div id="chips"></div>
+<div id="alerts"></div>
+<div id="flash"></div>
+
+<div id="side" class="panel">
+  <div class="side-head"><span class="eyebrow">Needs attention</span><span class="n" id="attn-n"></span></div>
+  <div id="list"></div>
+  <div id="card"></div>
+</div>
+
+<div id="timeline" class="panel">
+  <button id="play" aria-label="Play"></button>
+  <span id="tl-time">02:00:00</span>
+  <div id="track"><div class="rail"></div><div class="fill"></div><div class="handle"></div></div>
+</div>
+
+<div id="legend" class="panel">
+  <div class="eyebrow">Legend</div>
+  <div class="legend-grid">
+    <div class="legend-item"><span class="ldot" style="background:var(--normal)"></span>Normal</div>
+    <div class="legend-item"><span class="ldot" style="background:var(--regional)"></span>Regional interference</div>
+    <div class="legend-item"><span class="ldot" style="background:var(--theft)"></span>Likely theft</div>
+    <div class="legend-item"><span class="ldot ring"></span>Device fault</div>
+    <div class="legend-item"><span class="ldot" style="background:var(--spoofing)"></span>Spoofing · positions untrusted</div>
+    <div class="legend-item"><span class="ldiamond"></span>Galileo anchor, clean</div>
+  </div>
+  <div class="toggle">
+    <button data-view="dispatcher" class="active">Dispatcher view</button>
+    <button data-view="network">Network view</button>
+  </div>
+</div>
+
+<div id="zoom" class="panel">
+  <button id="zoom-in" aria-label="Zoom in">+</button>
+  <button id="zoom-out" aria-label="Zoom out">−</button>
+</div>
+
+<div id="foot"></div>
+<div id="attr">NASA Black Marble / NASA GIBS · OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors</div>
+<pre id="debug" style="display:none"></pre>
+
+<script>
+// Display only. All classification happens in Python (classifier.py → export.py).
+const COLORS = { normal: '#E8EDF5', regional: '#E8B04B', theft: '#FF7A59', fault: '#7D8794', spoofing: '#A78BFA' };
+const ANCHOR_COLORS = { clean: '#6EE7C5', jammed: '#E8B04B', spoofed: '#A78BFA' };
+const SEVERITY = { theft: 4, spoofing: 3, fault: 2, regional: 1, normal: 0 };
+const LIST_ORDER = { theft: 0, spoofing: 1, fault: 2, regional: 3, normal: 9 };
+const CHIPS = [['all', 'All'], ['attention', 'Needs attention'], ['theft', 'Theft'],
+               ['regional', 'Regional'], ['fault', 'Faults'], ['spoofing', 'Spoofing']];
+const LITHUANIA = [[20.93, 53.89], [26.84, 56.45]];          // bounding box
+const PAD = { top: 84, bottom: 132, left: 336, right: 468 };  // floating panels
+const CITIES = [   // map labels: Lithuanian cities + two for context
+  ['Vilnius', 54.6872, 25.2797], ['Kaunas', 54.8985, 23.9036], ['Klaipėda', 55.7033, 21.1443],
+  ['Šiauliai', 55.9349, 23.3137], ['Panevėžys', 55.7348, 24.3575], ['Marijampolė', 54.5593, 23.3541],
+  ['Tauragė', 55.2522, 22.2897], ['Šilutė', 55.3489, 21.4834],
+  ['Kaliningrad', 54.7104, 20.4522, true], ['Riga', 56.9496, 24.1052, true],
+];
+const PLAY_SECONDS = 20;
+const TOAST_MS = 6000;
+
+const S = { tf: 0, playing: false, pinned: null, filter: 'all', view: 'dispatcher', anchor: null };
+let D = null, N = 0, uiKey = '';
+
+// ---------- map style ----------
+const zfade = (z0, z1, a, b) => ['interpolate', ['linear'], ['zoom'], z0, a, z1, b];
+const STYLE = {
+  version: 8,
+  sources: {
+    marble: { type: 'raster', tileSize: 256, maxzoom: 8,
+      tiles: ['https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png'] },
+    // CARTO raster labels need an API key now; everything else is OpenFreeMap vector tiles.
+    streets: { type: 'vector', url: 'https://tiles.openfreemap.org/planet' },
+    highways: { type: 'geojson', data: 'data/highways.json' },
+  },
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  layers: [
+    { id: 'bg', type: 'background', paint: { 'background-color': '#070B14' } },
+    // Night lights: dimmed to atmosphere, cool (never warm).
+    { id: 'marble', type: 'raster', source: 'marble', paint: {
+        'raster-opacity': zfade(8.6, 10, 0.35, 0), 'raster-saturation': -0.72, 'raster-hue-rotate': 185,
+        'raster-brightness-max': 0.66, 'raster-contrast': 0.12, 'raster-fade-duration': 0 } },
+    { id: 'water', type: 'fill', source: 'streets', 'source-layer': 'water', minzoom: 8,
+      paint: { 'fill-color': '#0C1322', 'fill-opacity': zfade(8.6, 10, 0, 1) } },
+    { id: 'roads-minor', type: 'line', source: 'streets', 'source-layer': 'transportation', minzoom: 11,
+      filter: ['in', ['get', 'class'], ['literal', ['minor', 'service', 'track']]],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#1C2638', 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 0.6, 16, 5, 18, 12],
+               'line-opacity': zfade(11, 12, 0, 1) } },
+    { id: 'roads-mid', type: 'line', source: 'streets', 'source-layer': 'transportation', minzoom: 9,
+      filter: ['in', ['get', 'class'], ['literal', ['primary', 'secondary', 'tertiary']]],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#8B97A8', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 0.6, 12, 1.4, 16, 7, 18, 14],
+               'line-opacity': zfade(9, 10.5, 0, 0.22) } },
+    { id: 'roads-major', type: 'line', source: 'streets', 'source-layer': 'transportation', minzoom: 9,
+      filter: ['in', ['get', 'class'], ['literal', ['motorway', 'trunk']]],
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': '#8B97A8', 'line-width': ['interpolate', ['linear'], ['zoom'], 9, 1, 12, 2.2, 16, 11, 18, 22],
+               'line-opacity': zfade(9, 10.5, 0, 0.34) } },
+    { id: 'buildings', type: 'fill', source: 'streets', 'source-layer': 'building', minzoom: 13,
+      paint: { 'fill-color': '#1C2638', 'fill-outline-color': 'rgba(139,151,168,0.45)', 'fill-opacity': zfade(13, 14, 0, 1) } },
+    // Lithuania's border, thin.
+    { id: 'border', type: 'line', source: 'streets', 'source-layer': 'boundary',
+      filter: ['all', ['==', ['get', 'admin_level'], 2], ['!=', ['get', 'maritime'], 1],
+               ['any', ['==', ['get', 'adm0_l'], 'LTU'], ['==', ['get', 'adm0_r'], 'LTU']]],
+      layout: { 'line-join': 'round' },
+      paint: { 'line-color': '#2A3A55', 'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1, 10, 1.6] } },
+    // Main highways (A1, A12, Via Baltica A5/A8/A10, A9): subtle, brighter as you zoom in,
+    // then the street map takes over. Extracted from OpenStreetMap tiles into data/highways.json
+    // because the low-zoom tiles carry only some road numbers.
+    { id: 'highways', type: 'line', source: 'highways',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': ['interpolate', ['linear'], ['zoom'], 6, '#22324A', 9, '#2A3A55'],
+               'line-width': ['interpolate', ['linear'], ['zoom'], 6, 1.5, 9, 2.2],
+               'line-opacity': zfade(9.5, 10.5, 1, 0) } },
+    // Village / street-level names only when zoomed in (cities are HTML labels below zoom 10).
+    { id: 'places', type: 'symbol', source: 'streets', 'source-layer': 'place', minzoom: 10,
+      filter: ['in', ['get', 'class'], ['literal', ['city', 'town', 'village', 'suburb']]],
+      layout: { 'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']], 'text-font': ['Noto Sans Regular'],
+                'text-size': ['match', ['get', 'class'], 'city', 13, 'town', 12, 11], 'text-max-width': 8 },
+      paint: { 'text-color': '#8B97A8', 'text-opacity': 0.75, 'text-halo-color': '#070B14', 'text-halo-width': 1.2 } },
+  ],
+};
+
+const map = new maplibregl.Map({
+  container: 'map', style: STYLE, bounds: LITHUANIA, fitBoundsOptions: { padding: PAD },
+  attributionControl: false, minZoom: 5, maxZoom: 18, dragRotate: false, pitchWithRotate: false,
+  touchPitch: false, fadeDuration: 0,
+});
+map.touchZoomRotate.disableRotation();
+
+// MapLibre zoom levels use 512 px tiles: metres per pixel at zoom 0.
+const mpp0 = lat => 78271.51696 * Math.cos(lat * Math.PI / 180);
+const pxPerMetre = lat => Math.pow(2, map.getZoom()) / mpp0(lat);
+const metresToPx = ['interpolate', ['exponential', 2], ['zoom'],
+  0, ['/', ['get', 'r'], ['get', 'mpp0']], 22, ['/', ['*', ['get', 'r'], 4194304], ['get', 'mpp0']]];
+
+function hatchImage() {
+  const size = 8, c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.strokeStyle = 'rgba(167,139,250,0.32)';
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(0, size); g.lineTo(size, 0);
+  g.moveTo(-size / 2, size / 2); g.lineTo(size / 2, -size / 2);
+  g.moveTo(size / 2, size * 1.5); g.lineTo(size * 1.5, size / 2);
+  g.stroke();
+  return g.getImageData(0, 0, size, size);
+}
+
+// Anchor diamonds: outlined mint when clean, filled when jammed/spoofed.
+function diamondImage(fill, stroke, selected) {
+  const css = selected ? 22 : 14, s = css * 2, c = document.createElement('canvas');
+  c.width = c.height = s;
+  const g = c.getContext('2d');
+  g.scale(2, 2);
+  const m = css / 2;
+  const path = k => { g.beginPath(); g.moveTo(m, m - k); g.lineTo(m + k, m); g.lineTo(m, m + k); g.lineTo(m - k, m); g.closePath(); };
+  path(5);
+  if (fill) { g.fillStyle = fill; g.fill(); }
+  g.lineWidth = 1.5; g.strokeStyle = stroke; g.stroke();
+  if (selected) { path(9); g.lineWidth = 1.2; g.strokeStyle = '#E8EDF5'; g.stroke(); }
+  return g.getImageData(0, 0, s, s);
+}
+
+const empty = { type: 'FeatureCollection', features: [] };
+function addDataLayers() {
+  map.addImage('hatch', hatchImage());
+  for (const sel of [false, true]) {
+    const sfx = sel ? '-sel' : '';
+    map.addImage('a-clean' + sfx, diamondImage(null, ANCHOR_COLORS.clean, sel), { pixelRatio: 2 });
+    map.addImage('a-jammed' + sfx, diamondImage(ANCHOR_COLORS.jammed, '#070B14', sel), { pixelRatio: 2 });
+    map.addImage('a-spoofed' + sfx, diamondImage(ANCHOR_COLORS.spoofed, '#070B14', sel), { pixelRatio: 2 });
+  }
+  for (const id of ['glows', 'outlines', 'anchors', 'trucks']) map.addSource(id, { type: 'geojson', data: empty });
+
+  // Areas (lowest)
+  map.addLayer({ id: 'area-glow', type: 'circle', source: 'glows', paint: {
+    'circle-radius': metresToPx, 'circle-color': ['get', 'color'], 'circle-blur': ['get', 'blur'],
+    'circle-opacity': ['get', 'opacity'], 'circle-pitch-alignment': 'map' } });
+  map.addLayer({ id: 'spoof-hatch', type: 'fill', source: 'outlines', filter: ['==', ['get', 'status'], 'spoofing'],
+    paint: { 'fill-pattern': 'hatch', 'fill-opacity': ['get', 'opacity'] } });
+  map.addLayer({ id: 'spoof-line', type: 'line', source: 'outlines', filter: ['==', ['get', 'status'], 'spoofing'],
+    paint: { 'line-color': COLORS.spoofing, 'line-width': 1, 'line-opacity': ['*', 0.7, ['get', 'opacity']] } });
+  map.addLayer({ id: 'theft-line', type: 'line', source: 'outlines', filter: ['==', ['get', 'status'], 'theft'],
+    paint: { 'line-color': COLORS.theft, 'line-width': 1.4, 'line-dasharray': [3, 3], 'line-opacity': ['*', 0.95, ['get', 'opacity']] } });
+
+  // Anchors (below trucks)
+  map.addLayer({ id: 'anchors', type: 'symbol', source: 'anchors', filter: ['!=', ['get', 'hidden'], 1],
+    layout: { 'icon-image': ['get', 'icon'], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  map.addLayer({ id: 'anchor-hit', type: 'circle', source: 'anchors', filter: ['!=', ['get', 'hidden'], 1],
+    paint: { 'circle-radius': 10, 'circle-opacity': 0 } });
+
+  // Trucks: dark outline + 1 px ring; incidents sorted on top
+  const sort = ['get', 'sort'];
+  map.addLayer({ id: 'truck-glow', type: 'circle', source: 'trucks', filter: ['==', ['get', 'glow'], 1],
+    layout: { 'circle-sort-key': sort },
+    paint: { 'circle-radius': ['*', ['get', 'r'], 3.2], 'circle-color': ['get', 'ring'], 'circle-blur': 1,
+             'circle-opacity': ['*', 0.45, ['get', 'op']] } });
+  map.addLayer({ id: 'truck-pulse', type: 'circle', source: 'trucks', filter: ['==', ['get', 'pulse'], 1],
+    paint: { 'circle-radius': ['get', 'r'], 'circle-color': 'rgba(0,0,0,0)',
+             'circle-stroke-color': COLORS.theft, 'circle-stroke-width': 1.5, 'circle-stroke-opacity': 0 } });
+  map.addLayer({ id: 'truck-ring', type: 'circle', source: 'trucks', layout: { 'circle-sort-key': sort },
+    paint: { 'circle-radius': ['+', ['get', 'r'], 2], 'circle-color': 'rgba(0,0,0,0)',
+             'circle-stroke-color': ['get', 'ring'], 'circle-stroke-width': ['get', 'ringW'], 'circle-stroke-opacity': ['get', 'ringOp'] } });
+  map.addLayer({ id: 'truck-dot', type: 'circle', source: 'trucks', layout: { 'circle-sort-key': sort },
+    paint: { 'circle-radius': ['get', 'r'], 'circle-color': ['get', 'fill'], 'circle-opacity': ['get', 'fillOp'],
+             'circle-stroke-color': '#070B14', 'circle-stroke-width': 2, 'circle-stroke-opacity': ['get', 'op'] } });
+  map.addLayer({ id: 'truck-sel', type: 'circle', source: 'trucks', filter: ['==', ['get', 'sel'], 1],
+    paint: { 'circle-radius': ['+', ['get', 'r'], 7], 'circle-color': 'rgba(0,0,0,0)',
+             'circle-stroke-color': '#E8EDF5', 'circle-stroke-width': 1.5 } });
+  map.addLayer({ id: 'truck-hit', type: 'circle', source: 'trucks', filter: ['==', ['get', 'click'], 1],
+    paint: { 'circle-radius': 12, 'circle-opacity': 0 } });
+}
+
+// ---------- helpers ----------
+const $ = sel => document.querySelector(sel);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const lerp = (a, b, f) => a + (b - a) * f;
+const ease = x => 1 - Math.pow(1 - x, 3);
+
+function km(a, b) {
+  const r = 6371, p = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * p, dLon = (b.lon - a.lon) * p;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * p) * Math.cos(b.lat * p) * Math.sin(dLon / 2) ** 2;
+  return 2 * r * Math.asin(Math.sqrt(h));
+}
+function offsetLatLon(lat, lon, metres, bearingDeg) {
+  const b = bearingDeg * Math.PI / 180;
+  return [lon + (metres * Math.sin(b)) / (111320 * Math.cos(lat * Math.PI / 180)), lat + (metres * Math.cos(b)) / 111320];
+}
+function circlePolygon(lat, lon, radiusM, steps = 96) {
+  const coords = [];
+  for (let i = 0; i <= steps; i++) coords.push(offsetLatLon(lat, lon, radiusM, (i / steps) * 360));
+  return { type: 'Polygon', coordinates: [coords] };
+}
+function timeAt(tf) {
+  const [h, m, s] = D.meta.start.split(':').map(Number);
+  const secs = h * 3600 + m * 60 + s + Math.round(tf * D.meta.step_s);
+  const pad = n => String(n).padStart(2, '0');
+  return `${pad(Math.floor(secs / 3600))}:${pad(Math.floor(secs / 60) % 60)}:${pad(secs % 60)}`;
+}
+const indexOfTime = hhmmss => D.moments.findIndex(m => m.t === hhmmss);
+const curIndex = () => Math.min(N, Math.floor(S.tf + 1e-6));
+const moment = () => D.moments[curIndex()];
+
+function matchesFilter(status) {
+  if (S.filter === 'all') return true;
+  if (S.filter === 'attention') return status !== 'normal';
+  return status === S.filter;
+}
+const countedTrucks = m => S.view === 'network' ? m.trucks : m.trucks.filter(t => t.fleet === 'bf');
+
+// The most severe Baltic Freight incident is selected automatically (card always visible).
+function topIncident(m) {
+  return Object.values(m.incidents).filter(c => c.status !== 'normal')
+    .sort((a, b) => LIST_ORDER[a.status] - LIST_ORDER[b.status] || b.minutes - a.minutes || a.id.localeCompare(b.id))[0];
+}
+function selectedKey(m = moment()) {
+  if (S.pinned) return S.pinned;
+  const top = topIncident(m);
+  return top ? top.id : null;
+}
+
+// ---------- alerts (diffs of exported statuses; no rules here) ----------
+const A = { list: [], ack: new Set(), toasts: [], lastIndex: -1, bannerKey: '', toastKey: '' };
+
+function regionName(m) {
+  const names = Object.values(m.incidents).filter(c => c.status === 'regional')
+    .sort((a, b) => a.lon - b.lon).map(c => c.place.replace(/^near /, ''));
+  const uniq = [...new Set(names)];
+  return uniq.length > 1 ? `${uniq[0]}–${uniq[uniq.length - 1]}` : (uniq[0] || 'the south-west');
+}
+
+function buildAlerts() {
+  const prev = {};
+  let prevRegional = false;
+  D.moments.forEach((m, i) => {
+    for (const c of Object.values(m.incidents)) {
+      const p = prev[c.id];
+      prev[c.id] = c.status;
+      if (p === undefined || p === c.status || c.status === 'normal' || c.status === 'regional') continue;
+      A.list.push({ id: `${c.id}@${m.t}`, i, truck: c.id, status: c.status, place: c.place,
+                    time: m.t.slice(0, 5), action: c.action });
+    }
+    const regional = m.bubbles.some(b => b.status === 'regional');
+    if (regional && !prevRegional) {
+      A.list.push({ id: `regional@${m.t}`, i, status: 'regional', time: m.t.slice(0, 5),
+                    text: `Regional interference over ${regionName(m)} · no theft alarm` });
+    }
+    prevRegional = regional;
+  });
+}
+
+function flashEdges() {
+  const f = $('#flash');
+  f.classList.remove('on'); void f.offsetWidth; f.classList.add('on');
+}
+
+function updateAlerts(now) {
+  const cur = curIndex();
+  if (cur !== A.lastIndex) {
+    if (cur > A.lastIndex) {
+      const recentFrom = Math.max(A.lastIndex, cur - 6);   // a big jump only fires the last 3 minutes
+      for (const a of A.list) {
+        if (a.i <= recentFrom || a.i > cur) continue;
+        if (a.status === 'theft') flashEdges();
+        else A.toasts.push({ a, born: now });
+      }
+    } else {
+      A.toasts = A.toasts.filter(t => t.a.i <= cur);
+    }
+    A.lastIndex = cur;
+  }
+  A.toasts = A.toasts.filter(t => now - t.born < TOAST_MS + 400).slice(-3);
+
+  // Theft banners stay until acknowledged (and while the truck is still theft).
+  const m = moment();
+  const banners = A.list.filter(a => a.status === 'theft' && a.i <= cur && !A.ack.has(a.id)
+                                     && m.incidents[a.truck]?.status === 'theft');
+  const toastKey = A.toasts.map(t => t.a.id + (now - t.born > TOAST_MS ? 'f' : '')).join('|');
+  const bannerKey = banners.map(a => a.id).join('|');
+  if (bannerKey === A.bannerKey && toastKey === A.toastKey) return;
+  A.bannerKey = bannerKey; A.toastKey = toastKey;
+
+  const html = banners.map(a =>
+    `<div class="banner" data-alert="${a.id}">` +
+    `<div class="b-eyebrow">NEW · ${esc(D.meta.labels[a.status].toUpperCase())}</div>` +
+    `<div class="b-buttons"><button class="btn primary" data-show="${a.id}">Show on map</button>` +
+    `<button class="btn quiet" data-ack="${a.id}">Acknowledge</button></div>` +
+    `<div class="b-line"><span class="mono">${a.truck}</span> · ${esc(a.place)} · <span class="mono">${a.time}</span></div>` +
+    `<div class="b-action">${esc(a.action)}</div></div>`).join('') +
+    A.toasts.map(t => {
+      const a = t.a, color = COLORS[a.status];
+      const eyebrow = a.status === 'regional' ? 'REGIONAL' : D.meta.labels[a.status].toUpperCase();
+      const line = a.status === 'regional' ? esc(a.text)
+        : `<span class="mono">${a.truck}</span> · ${esc(a.place)} · <span class="mono">${a.time}</span> — ${esc(a.action)}`;
+      return `<div class="toast${now - t.born > TOAST_MS ? ' fading' : ''}" style="border-left-color:${color}">` +
+             `<span class="t-eyebrow" style="color:${color}">${esc(eyebrow)}</span><span class="t-line">${line}</span></div>`;
+    }).join('');
+  $('#alerts').innerHTML = html;
+}
+
+function showOnMap(alertId) {
+  const a = A.list.find(x => x.id === alertId);
+  if (!a) return;
+  A.ack.add(alertId);
+  S.pinned = a.truck;
+  uiKey = '';
+  flyToTruck(a.truck);
+}
+
+// ---------- frame: interpolated positions + bubbles ----------
+function interpolatedTrucks() {
+  const i0 = curIndex(), i1 = Math.min(N, i0 + 1), f = S.tf - i0;
+  const bByKey = new Map(D.moments[i1].trucks.map(t => [t.key, t]));
+  return D.moments[i0].trucks.map(t => {
+    const n = bByKey.get(t.key) || t;
+    return { ...t, lat: lerp(t.lat, n.lat, f), lon: lerp(t.lon, n.lon, f) };
+  });
+}
+function bubbleKeys(list) {
+  const seen = {};
+  return list.map(b => { seen[b.status] = (seen[b.status] || 0) + 1; return [`${b.status}#${seen[b.status]}`, b]; });
+}
+const appeared = new Map();
+let shownBubbles = new Set();
+function interpolatedBubbles(now) {
+  const i0 = curIndex(), i1 = Math.min(N, i0 + 1), f = S.tf - i0;
+  const next = new Map(bubbleKeys(D.moments[i1].bubbles));
+  const out = [];
+  for (const [key, b] of bubbleKeys(D.moments[i0].bubbles)) {
+    if (S.view === 'dispatcher' && b.fleet_trucks.length === 0) continue;
+    if (!(S.filter === 'all' || S.filter === 'attention' || S.filter === b.status)) continue;
+    const n = next.get(key) || b;
+    out.push({ ...b, key, lat: lerp(b.lat, n.lat, f), lon: lerp(b.lon, n.lon, f), radius_m: lerp(b.radius_m, n.radius_m, f) });
+  }
+  const keys = new Set(out.map(b => b.key));
+  for (const k of keys) if (!shownBubbles.has(k)) appeared.set(k, now);
+  shownBubbles = keys;
+  for (const b of out) b.grow = ease(Math.min(1, (now - (appeared.get(b.key) ?? 0)) / 1400));
+  return out;
+}
+
+function truckStyle(t, sel) {
+  const problem = t.status !== 'normal';
+  const c = COLORS[t.status];
+  let s;
+  if (S.view === 'dispatcher' && t.fleet === 'other') {
+    s = { r: 2, fill: '#8B97A8', fillOp: 0.45, ring: '#8B97A8', ringOp: 0, ringW: 1, op: 0.6, glow: 0, pulse: 0 };
+  } else if (!problem) {
+    s = { r: 3.5, fill: c, fillOp: 0.6, ring: c, ringOp: 0.35, ringW: 1, op: 1, glow: 0, pulse: 0 };
+  } else if (t.status === 'fault') {   // hollow grey ring, never a filled dot
+    s = { r: 5, fill: c, fillOp: 0, ring: c, ringOp: 1, ringW: 2, op: 1, glow: 0, pulse: 0 };
+  } else {
+    s = { r: 6, fill: c, fillOp: 1, ring: c, ringOp: 0.7, ringW: 1, op: 1, glow: 1, pulse: t.status === 'theft' ? 1 : 0 };
+  }
+  if (!matchesFilter(t.status)) Object.assign(s, { fillOp: s.fillOp * 0.18, ringOp: s.ringOp * 0.18, op: s.op * 0.18, glow: 0, pulse: 0 });
+  s.sort = SEVERITY[t.status] + (t.fleet === 'bf' ? 0.5 : 0);
+  s.sel = t.key === sel ? 1 : 0;
+  s.click = S.view === 'network' || t.fleet === 'bf' ? 1 : 0;
+  return s;
+}
+
+// ---------- labels with collision avoidance ----------
+const labelEls = new Map();
+const overlay = $('#labels');
+function labelEl(key, cls, html, color) {
+  let L = labelEls.get(key);
+  if (!L) {
+    const el = document.createElement('div');
+    overlay.appendChild(el);
+    L = { el, html: null, cls: null, w: 0, h: 0 };
+    labelEls.set(key, L);
+  }
+  if (L.html !== html || L.cls !== cls) {
+    L.el.className = 'lbl ' + cls;
+    L.el.innerHTML = html;
+    L.html = html; L.cls = cls;
+    L.w = L.el.offsetWidth; L.h = L.el.offsetHeight;
+  }
+  L.el.style.color = color || '';
+  L.used = true;
+  return L;
+}
+const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const UI_PANELS = ['#brand', '#chips', '#alerts', '#side', '#timeline', '#legend', '#zoom', '#foot', '#attr', '.maplibregl-popup'];
+
+function layoutLabels(trucks, styles, bubbles, anchorFeatures, sel) {
+  for (const L of labelEls.values()) L.used = false;
+  const W = innerWidth, H = innerHeight;
+  const blocked = [];
+  for (const q of UI_PANELS) for (const el of document.querySelectorAll(q)) {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height) blocked.push({ x: r.left - 6, y: r.top - 6, w: r.width + 12, h: r.height + 12 });
+  }
+  const fits = r => r.x >= 4 && r.y >= 4 && r.x + r.w <= W - 4 && r.y + r.h <= H - 4 && !blocked.some(b => overlaps(r, b));
+  const show = (L, r) => { L.el.style.transform = `translate(${Math.round(r.x)}px, ${Math.round(r.y)}px)`; L.el.style.visibility = 'visible'; blocked.push(r); };
+
+  // 1. truck dots are obstacles (not the faint other-fleet context dots in dispatcher view)
+  const pos = new Map();
+  trucks.forEach((t, i) => {
+    const p = map.project([t.lon, t.lat]);
+    pos.set(t.key, p);
+    const s = styles[i];
+    if (s.op < 0.25 || (S.view === 'dispatcher' && t.fleet === 'other')) return;
+    const k = s.r + 3;
+    blocked.push({ x: p.x - k, y: p.y - k, w: 2 * k, h: 2 * k });
+  });
+
+  const besideDot = (L, p, r) => [
+    { x: p.x + r + 6, y: p.y - L.h / 2 }, { x: p.x - r - 6 - L.w, y: p.y - L.h / 2 },
+    { x: p.x - L.w / 2, y: p.y - r - 6 - L.h }, { x: p.x - L.w / 2, y: p.y + r + 6 }]
+    .map(c => ({ ...c, w: L.w, h: L.h }));
+
+  // 2. incident (and selected) Baltic Freight labels: always shown, beside the dot
+  const later = [];
+  trucks.forEach((t, i) => {
+    if (t.fleet !== 'bf') return;
+    const s = styles[i], incident = t.status !== 'normal' && matchesFilter(t.status);
+    if (!(incident || t.key === sel)) { later.push([t, s]); return; }
+    const L = labelEl('t:' + t.key, 'truck incident', t.id, t.status === 'normal' ? COLORS.normal : COLORS[t.status]);
+    const cands = besideDot(L, pos.get(t.key), s.r + (t.key === sel ? 10 : 3));   // clear of the selection ring
+    show(L, cands.find(fits) || cands[0]);
+  });
+
+  // 3. area pills at the edge of each area; spoofing first so regional never covers it
+  const order = { theft: 0, spoofing: 1, regional: 2 };
+  for (const b of [...bubbles].sort((a, c) => order[a.status] - order[c.status])) {
+    const rPx = b.radius_m * b.grow * pxPerMetre(b.lat);
+    if (b.status === 'theft' && rPx < 14) continue;
+    const texts = b.status === 'theft' ? [b.label]
+      : b.status === 'regional' ? [`${b.label} · ${b.size}`, `Regional · ${b.size}`]
+      : [`Spoofing · positions untrusted · ${b.size}`, 'Spoofing · untrusted'];
+    let placed = false;
+    for (const text of texts) {
+      const L = labelEl('b:' + b.key, 'pill', `<span class="pdot" style="background:${COLORS[b.status]}"></span>${esc(text)}`, COLORS[b.status]);
+      for (const ang of [0, 45, 315, 90, 270, 135, 225, 180]) {
+        const p = map.project(offsetLatLon(b.lat, b.lon, b.radius_m * b.grow, ang));
+        const dx = Math.sin(ang * Math.PI / 180), dy = -Math.cos(ang * Math.PI / 180);
+        const r = { x: p.x + dx * (L.w / 2 + 8) - L.w / 2, y: p.y + dy * (L.h / 2 + 8) - L.h / 2, w: L.w, h: L.h };
+        if (fits(r)) { show(L, r); L.el.style.opacity = b.grow; placed = true; break; }
+      }
+      if (placed) break;
+    }
+    if (!placed) labelEls.get('b:' + b.key).used = false;
+  }
+
+  // 4. anchors: never drawn over a truck or a label (the open one always stays)
+  for (const f of anchorFeatures) {
+    const p = map.project(f.geometry.coordinates);
+    const r = { x: p.x - 6, y: p.y - 6, w: 12, h: 12 };
+    const free = !blocked.some(b => overlaps(r, b));
+    f.properties.hidden = free || f.properties.id === S.anchor ? 0 : 1;
+    if (!f.properties.hidden) blocked.push(r);
+  }
+
+  // 5. city labels (Lithuanian cities + Kaliningrad, Riga), only at country zoom; they move around markers
+  if (map.getZoom() < 10) {
+    for (const [name, lat, lon, foreign] of CITIES) {
+      const L = labelEl('c:' + name, foreign ? 'city foreign' : 'city', esc(name));
+      const p = map.project([lon, lat]);
+      const cands = [];
+      for (const d of [6, 14, 24]) cands.push(
+        { x: p.x - L.w / 2, y: p.y - L.h - d }, { x: p.x - L.w / 2, y: p.y + d },
+        { x: p.x + d + 2, y: p.y - L.h / 2 }, { x: p.x - L.w - d - 2, y: p.y - L.h / 2 });
+      const roomy = c => fits({ x: c.x - 4, y: c.y - 2, w: c.w + 8, h: c.h + 4 });   // breathing room
+      const r = cands.map(c => ({ ...c, w: L.w, h: L.h })).find(roomy);
+      if (r) show(L, r); else L.used = false;
+    }
+  }
+
+  // 6. other Baltic Freight labels (dispatcher view) only where there is room
+  if (S.view === 'dispatcher') {
+    for (const [t, s] of later) {
+      if (!matchesFilter(t.status)) continue;
+      const L = labelEl('t:' + t.key, 'truck', t.id);
+      const r = besideDot(L, pos.get(t.key), s.r + 3).slice(0, 2).find(fits);
+      if (r) show(L, r); else L.used = false;
+    }
+  }
+
+  for (const L of labelEls.values()) if (!L.used) L.el.style.visibility = 'hidden';
+}
+
+function renderMap(now) {
+  const m = moment();
+  const sel = selectedKey(m);
+  const trucks = interpolatedTrucks();
+  const styles = trucks.map(t => truckStyle(t, sel));
+  const bubbles = interpolatedBubbles(now);
+
+  map.getSource('trucks').setData({ type: 'FeatureCollection', features: trucks.map((t, i) => ({
+    type: 'Feature', geometry: { type: 'Point', coordinates: [t.lon, t.lat] }, properties: { key: t.key, ...styles[i] } })) });
+
+  const glows = [], outlines = [];
+  for (const b of bubbles) {
+    const g = b.grow;
+    if (b.status === 'regional') {
+      glows.push({ r: b.radius_m * 1.12 * g, color: COLORS.regional, blur: 0.7, opacity: 0.26 * g, lat: b.lat, lon: b.lon });
+    } else if (b.status === 'theft') {
+      glows.push({ r: b.radius_m * 1.6 * g, color: COLORS.theft, blur: 1, opacity: 0.4 * g, lat: b.lat, lon: b.lon });
+      outlines.push({ status: 'theft', opacity: g, geom: circlePolygon(b.lat, b.lon, b.radius_m * g) });
+    } else {
+      glows.push({ r: b.radius_m * g, color: COLORS.spoofing, blur: 0.5, opacity: 0.1 * g, lat: b.lat, lon: b.lon });
+      outlines.push({ status: 'spoofing', opacity: g, geom: circlePolygon(b.lat, b.lon, b.radius_m * g) });
+    }
+  }
+  map.getSource('glows').setData({ type: 'FeatureCollection', features: glows.map(c => ({
+    type: 'Feature', geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
+    properties: { r: c.r, mpp0: mpp0(c.lat), color: c.color, blur: c.blur, opacity: c.opacity } })) });
+  map.getSource('outlines').setData({ type: 'FeatureCollection', features: outlines.map(o => ({
+    type: 'Feature', geometry: o.geom, properties: { status: o.status, opacity: o.opacity } })) });
+
+  const anchorFeatures = D.anchors.map(a => {
+    const st = m.anchors.find(x => x.id === a.id).status;
+    return { type: 'Feature', geometry: { type: 'Point', coordinates: [a.lon, a.lat] },
+             properties: { id: a.id, icon: `a-${st}${S.anchor === a.id ? '-sel' : ''}`, hidden: 0 } };
+  });
+  layoutLabels(trucks, styles, bubbles, anchorFeatures, sel);
+  map.getSource('anchors').setData({ type: 'FeatureCollection', features: anchorFeatures });
+
+  // Slow coral pulse
+  const phase = (now % 2400) / 2400;
+  map.setPaintProperty('truck-pulse', 'circle-radius', ['+', ['get', 'r'], 16 * ease(phase)]);
+  map.setPaintProperty('truck-pulse', 'circle-stroke-opacity', 0.6 * (1 - phase));
+}
+
+// ---------- anchors popup ----------
+let popup = null;
+const CHECKS = [['osnma', 'Galileo signature (OSNMA)'], ['noise', 'Noise'], ['clock', 'Clock'], ['agree', 'GPS vs Galileo']];
+const STATUS_LINE = { clean: 'Clean — all 4 checks pass', jammed: 'Jammed — checks cannot run', spoofed: 'Spoofed — Galileo signatures fail' };
+const anchorState = id => moment().anchors.find(a => a.id === id);
+
+function anchorHtml(id) {
+  const a = D.anchors.find(x => x.id === id), st = anchorState(id);
+  const failColor = st.status === 'spoofed' ? COLORS.spoofing : COLORS.regional;
+  const rows = CHECKS.map(([k, name]) => {
+    const v = st.checks[k];
+    const light = v === 1 ? `background:${ANCHOR_COLORS.clean}` : v === 0 ? `background:${failColor}` : `border:1.5px solid ${COLORS.fault}`;
+    const state = (v === 1 ? 'OK' : v === 0 ? 'Fail' : 'Cannot check') + (k === 'noise' ? ` · ${st.noise.toFixed(0)}` : '');
+    return `<div class="check"><span class="light" style="${light}"></span><span>${name}</span><span class="state">${state}</span></div>`;
+  }).join('');
+  let dist = '';
+  const key = selectedKey();
+  const sel = key && moment().trucks.find(t => t.key === key);
+  if (sel && sel.id) {
+    const d = km(sel, a);
+    dist = `<div class="pop-dist">${d < 10 ? d.toFixed(1) : Math.round(d)} km from ${esc(sel.id)}</div>`;
+  }
+  return `<div class="pop-name">Anchor ${esc(a.name)}</div>` +
+    `<div class="pop-status" style="color:${ANCHOR_COLORS[st.status]}">${STATUS_LINE[st.status]}</div>${dist}<div class="checks">${rows}</div>`;
+}
+function openAnchor(id) {
+  closePopup();
+  S.anchor = id;
+  const a = D.anchors.find(x => x.id === id);
+  popup = new maplibregl.Popup({ closeButton: false, closeOnClick: false, offset: 12, className: 'bg-popup', maxWidth: '300px' })
+    .setLngLat([a.lon, a.lat]).setHTML(anchorHtml(id)).addTo(map);
+  popup._html = anchorHtml(id);
+  uiKey = '';
+}
+function closePopup() { if (popup) popup.remove(); popup = null; S.anchor = null; }
+
+// ---------- sidebar, chips, timeline ----------
+function renderChips(m) {
+  const pool = countedTrucks(m);
+  const count = f => f === 'all' ? pool.length : f === 'attention'
+    ? pool.filter(t => t.status !== 'normal').length : pool.filter(t => t.status === f).length;
+  $('#chips').innerHTML = CHIPS.map(([f, label]) => {
+    const dot = COLORS[f] ? `<span class="dot" style="background:${COLORS[f]}"></span>` : '';
+    const text = f === 'all' && S.view === 'network' ? 'All fleets' : label;
+    return `<button class="chip${S.filter === f ? ' active' : ''}" data-f="${f}">${dot}${text}<span class="count">${count(f)}</span></button>`;
+  }).join('') + `<span class="chip-note">${S.view === 'network' ? 'all fleets' : 'Baltic Freight'}</span>`;
+}
+
+function renderList(m, sel) {
+  const incidents = Object.values(m.incidents);
+  const rows = incidents.filter(c => c.status !== 'normal' && matchesFilter(c.status))
+    .sort((a, b) => LIST_ORDER[a.status] - LIST_ORDER[b.status] || b.minutes - a.minutes || a.id.localeCompare(b.id));
+  const pool = countedTrucks(m);
+  const needing = pool.filter(t => t.status !== 'normal' && matchesFilter(t.status)).length;
+  $('#attn-n').textContent = S.view === 'network' ? `${needing} · all fleets` : `${needing} of ${pool.length}`;
+  const others = S.view === 'network' ? needing - rows.length : 0;
+  $('#list').innerHTML = (rows.length ? rows.map(c =>
+    `<button class="row${c.id === sel ? ' selected' : ''}" data-key="${c.id}">` +
+    `<span class="dot${c.status === 'fault' ? ' ring' : ''}" style="background:${COLORS[c.status]}"></span><span class="id">${c.id}</span>` +
+    `<span class="place">${esc(c.place)}</span><span class="mins">${c.minutes} min</span></button>`).join('')
+    : `<div class="empty">No Baltic Freight truck needs attention.</div>`) +
+    (others > 0 ? `<div class="list-note">+ ${others} other-fleet trucks (anonymous)</div>` : '');
+}
+
+function renderCard(m, sel) {
+  const card = $('#card');
+  if (!sel) {
+    card.innerHTML = `<div class="card-body"><div class="card-top"><span>All ${Object.keys(m.incidents).length} Baltic Freight trucks</span></div>` +
+      `<div class="verdict">All normal</div><div class="action" style="color:var(--muted)">Nothing needs a human right now.</div></div>`;
+    return;
+  }
+  const auto = S.pinned ? '' : '<span class="auto">MOST SEVERE</span>';
+  const c = m.incidents[sel];
+  if (!c) {   // another fleet's truck (network view): anonymous
+    const t = m.trucks.find(x => x.key === sel);
+    if (!t) { card.innerHTML = ''; return; }
+    card.innerHTML = `<div class="card-body" style="border-color:${COLORS[t.status]}"><div class="card-top"><span>Other fleet · anonymous</span></div>` +
+      `<div class="verdict">${esc(D.meta.labels[t.status])}</div>` +
+      `<div class="action" style="color:var(--muted)">Context only. Shown to tell local problems from regional ones.</div></div>`;
+    return;
+  }
+  const color = c.status === 'normal' ? 'var(--muted)' : COLORS[c.status];
+  const reasons = c.reasons.length
+    ? `<div class="why eyebrow">Why we think so</div><ul class="reasons">${c.reasons.map(r => `<li>${esc(r)}</li>`).join('')}</ul>` : '';
+  card.innerHTML = `<div class="card-body" style="border-color:${color}">` +
+    `<div class="card-top"><span class="id">${c.id}</span><span>${esc(c.place)}${c.status === 'normal' ? '' : ` · ${c.minutes} min`}</span>${auto}</div>` +
+    `<div class="verdict">${esc(c.status === 'normal' ? 'Normal' : c.label)}</div>` +
+    (c.headline ? `<div class="headline" style="color:${color}">${esc(c.headline)}</div>` : '') +
+    (c.confidence ? `<div class="conf" style="color:${color}">${c.confidence.toUpperCase()} CONFIDENCE</div>` : '') +
+    `<div class="action">${esc(c.status === 'normal' ? 'Nothing to do.' : c.action)}</div>` + reasons +
+    (c.measure ? `<div class="measure">${esc(c.measure)}</div>` : '') + `</div>`;
+}
+
+function buildTimeline() {
+  const track = $('#track');
+  for (const e of D.events) {
+    const tick = document.createElement('div');
+    tick.className = 'tick';
+    tick.style.left = `${(indexOfTime(e.t) / N) * 100}%`;
+    tick.style.background = COLORS[e.status];
+    tick.title = `${e.t.slice(0, 5)} ${D.meta.labels[e.status]}`;
+    track.appendChild(tick);
+  }
+  for (const label of ['02:00', '02:10', '02:20', '02:30']) {
+    const ax = document.createElement('div');
+    ax.className = 'axis';
+    ax.style.left = `${(indexOfTime(label + ':00') / N) * 100}%`;
+    ax.textContent = label;
+    track.appendChild(ax);
+  }
+  const setFromPointer = e => {
+    const r = track.getBoundingClientRect();
+    S.tf = Math.max(0, Math.min(N, ((e.clientX - r.left) / r.width) * N));
+  };
+  track.addEventListener('pointerdown', e => { S.playing = false; track.setPointerCapture(e.pointerId); setFromPointer(e); });
+  track.addEventListener('pointermove', e => { if (track.hasPointerCapture(e.pointerId)) setFromPointer(e); });
+  track.addEventListener('pointerup', e => { track.releasePointerCapture(e.pointerId); S.tf = Math.round(S.tf); });
+}
+
+const ICON_PLAY = '<svg viewBox="0 0 14 14"><path d="M3 1.5v11l9-5.5z"/></svg>';
+const ICON_PAUSE = '<svg viewBox="0 0 14 14"><path d="M3 1.5h3v11H3zM8 1.5h3v11H8z"/></svg>';
+function renderTimeline() {
+  const pct = `${(S.tf / N) * 100}%`;
+  $('#track .fill').style.width = pct;
+  $('#track .handle').style.left = pct;
+  const t = timeAt(S.tf);
+  $('#tl-time').textContent = t;
+  $('#clock').textContent = t;
+  const icon = S.playing ? ICON_PAUSE : ICON_PLAY, btn = $('#play');
+  if (btn.dataset.icon !== icon) { btn.innerHTML = icon; btn.dataset.icon = icon; btn.setAttribute('aria-label', S.playing ? 'Pause' : 'Play'); }
+}
+
+function renderUi() {
+  const m = moment(), sel = selectedKey(m);
+  const key = [m.t, sel, S.pinned, S.filter, S.view, S.anchor].join('|');
+  if (key === uiKey) return;
+  uiKey = key;
+  renderChips(m);
+  renderList(m, sel);
+  renderCard(m, sel);
+  if (popup && S.anchor) {
+    const html = anchorHtml(S.anchor);
+    if (popup._html !== html) { popup.setHTML(html); popup._html = html; }
+  }
+}
+
+// ---------- actions (the camera only moves here or in the tour) ----------
+function select(key, { fly = true } = {}) {
+  S.pinned = key;
+  uiKey = '';
+  if (fly && key) flyToTruck(key);
+}
+function setView(view) {
+  S.view = view;
+  document.querySelectorAll('.toggle button').forEach(b => b.classList.toggle('active', b.dataset.view === view));
+  if (view === 'dispatcher' && S.pinned && !S.pinned.startsWith('BF-')) S.pinned = null;
+  uiKey = '';
+}
+function setFilter(f) { S.filter = f; uiKey = ''; }
+
+function focusFor(key) {
+  const m = moment(), t = m.trucks.find(x => x.key === key);
+  if (!t) return null;
+  if (t.status === 'regional') {
+    const b = m.bubbles.find(b => b.status === 'regional');
+    if (b) {
+      const dLat = b.radius_m / 111320, dLon = b.radius_m / (111320 * Math.cos(b.lat * Math.PI / 180));
+      return { bounds: [[b.lon - dLon, b.lat - dLat], [b.lon + dLon, b.lat + dLat]] };
+    }
+  }
+  return { center: [t.lon, t.lat], zoom: { theft: 16.4, spoofing: 10.2, fault: 12.5, regional: 11, normal: 12.5 }[t.status] };
+}
+function flyToTruck(key, duration = 2400) {
+  const f = focusFor(key);
+  if (!f) return;
+  if (f.bounds) map.fitBounds(f.bounds, { padding: 30, duration, essential: true });
+  else map.flyTo({ center: f.center, zoom: f.zoom, duration, essential: true, curve: 1.5 });
+}
+const fitLithuania = (duration = 0) => map.fitBounds(LITHUANIA, { padding: 0, duration, essential: true });
+function togglePlay() {
+  if (S.playing) { S.playing = false; return; }
+  if (S.tf >= N) S.tf = 0;
+  S.playing = true;
+}
+
+// ---------- demo tour (press D, Esc stops) ----------
+let tour = null;
+function animateTime(from, to, ms, me) {
+  const t0 = performance.now();
+  S.playing = false;
+  return new Promise(res => {
+    const step = now => {
+      if (me.stopped) return res();
+      const x = Math.min(1, (now - t0) / ms);
+      S.tf = lerp(from, to, x);
+      if (x < 1) requestAnimationFrame(step); else res();
+    };
+    requestAnimationFrame(step);
+  });
+}
+async function runTour() {
+  if (tour) return;
+  const me = tour = { stopped: false };
+  document.body.classList.add('touring');
+  const t0 = performance.now();
+  const at = ms => new Promise(res => {
+    const tick = () => (me.stopped || performance.now() - t0 >= ms) ? res() : requestAnimationFrame(tick);
+    tick();
+  });
+  const guard = () => { if (me.stopped) throw new Error('stopped'); };
+  const i0211 = indexOfTime('02:11:00'), i0212 = indexOfTime('02:12:00'), i0222 = indexOfTime('02:22:00');
+  const theft = D.moments[i0212].bubbles.find(b => b.status === 'theft');
+  const bubbleCam = { center: [theft.lon, theft.lat], zoom: 16.6 };
+  try {
+    // 0–4 s: calm overview at 02:00
+    S.playing = false; closePopup(); select(null); setView('dispatcher'); setFilter('all');
+    S.tf = 0; A.ack.clear(); A.toasts = []; A.lastIndex = 0;
+    fitLithuania(1200);
+    await at(4000); guard();
+    // 4–9 s: playback; regional toast, then the theft banner pops up (02:08)
+    animateTime(0, i0211, 5000, me);
+    await at(9000); guard();
+    // 9–16 s: the tour presses "Show on map" on the theft banner
+    const btn = document.querySelector('#alerts [data-show]');
+    if (btn) { btn.classList.add('pressed'); await at(9350); btn.classList.remove('pressed'); showOnMap(btn.dataset.show); }
+    else { select('BF-07'); }
+    animateTime(i0211, i0212, 900, me);
+    await at(16000); guard();
+    // 16–20 s: the clean anchor 2 km away
+    const a = D.anchors.find(x => x.id === 'A05');
+    map.fitBounds([[Math.min(a.lon, theft.lon), Math.min(a.lat, theft.lat)], [Math.max(a.lon, theft.lon), Math.max(a.lat, theft.lat)]],
+      { padding: { top: 330, bottom: 60, left: 160, right: 160 }, duration: 1800, essential: true });
+    await at(17900); guard();
+    openAnchor('A05');
+    await at(20000); guard();
+    // 20–24 s: network view shows the other fleets forming the bubble
+    closePopup();
+    map.flyTo({ ...bubbleCam, duration: 1500, essential: true });
+    await at(20400); guard();
+    setView('network');
+    await at(23200); guard();
+    setView('dispatcher');
+    await at(24000); guard();
+    // 24–30 s: 02:22, BF-07 drives away invisible; back to the whole country
+    await animateTime(i0212, i0222, 1600, me); guard();
+    await at(26300); guard();
+    fitLithuania(3200);
+    await at(30000);
+  } catch (e) { /* stopped with Esc */ }
+  document.body.classList.remove('touring');
+  tour = null;
+}
+function stopTour() { if (!tour) return; tour.stopped = true; map.stop(); }
+
+// ---------- wiring ----------
+function wire() {
+  $('#chips').addEventListener('click', e => { const b = e.target.closest('.chip'); if (b) setFilter(b.dataset.f); });
+  $('#list').addEventListener('click', e => { const r = e.target.closest('.row'); if (r) select(r.dataset.key); });
+  $('#alerts').addEventListener('click', e => {
+    const show = e.target.closest('[data-show]'), ack = e.target.closest('[data-ack]');
+    if (show) showOnMap(show.dataset.show);
+    else if (ack) { A.ack.add(ack.dataset.ack); A.bannerKey = '-'; }
+  });
+  document.querySelectorAll('.toggle button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+  $('#play').addEventListener('click', togglePlay);
+  $('#zoom-in').addEventListener('click', () => map.zoomIn({ duration: 400 }));
+  $('#zoom-out').addEventListener('click', () => map.zoomOut({ duration: 400 }));
+
+  map.on('click', e => {
+    const anchor = map.queryRenderedFeatures(e.point, { layers: ['anchor-hit'] })[0];
+    const hit = map.queryRenderedFeatures(e.point, { layers: ['truck-hit'] })[0];
+    if (hit) {
+      const t = moment().trucks.find(x => x.key === hit.properties.key);
+      select(hit.properties.key, { fly: t && t.status !== 'normal' });
+    } else if (anchor) {
+      openAnchor(anchor.properties.id);
+    } else {
+      closePopup(); uiKey = '';
+    }
+  });
+  map.on('mousemove', e => {
+    const hit = map.queryRenderedFeatures(e.point, { layers: ['truck-hit', 'anchor-hit'] }).length;
+    map.getCanvas().style.cursor = hit ? 'pointer' : '';
+  });
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { stopTour(); closePopup(); uiKey = ''; }
+    else if ((e.key === 'd' || e.key === 'D') && !e.repeat) runTour();
+    else if (e.key === ' ' && !tour) { e.preventDefault(); togglePlay(); }
+  });
+  document.fonts?.ready.then(() => { for (const L of labelEls.values()) L.html = null; });
+}
+
+// URL state, e.g. ?t=02:12:00&select=BF-07&view=network (handy for screenshots)
+function applyUrlState() {
+  const p = new URLSearchParams(location.search);
+  if (p.get('t')) { const i = indexOfTime(p.get('t')); if (i >= 0) S.tf = i; }
+  if (p.get('view')) setView(p.get('view'));
+  if (p.get('filter')) setFilter(p.get('filter'));
+  if (p.get('select')) { select(p.get('select'), { fly: false }); flyToTruck(p.get('select'), 0); }
+  if (p.get('ack')) A.ack.add(p.get('ack'));
+  if (p.get('anchor')) openAnchor(p.get('anchor'));
+}
+
+let lastNow = performance.now();
+function frame(now) {
+  if (S.playing) {
+    S.tf = Math.min(N, S.tf + ((now - lastNow) / 1000) * (N / PLAY_SECONDS));
+    if (S.tf >= N) S.playing = false;
+  }
+  lastNow = now;
+  updateAlerts(now);
+  renderUi();
+  renderMap(now);
+  renderTimeline();
+  requestAnimationFrame(frame);
+}
+
+async function start() {
+  const [data] = await Promise.all([fetch('data/night.json').then(r => r.json()), new Promise(res => map.on('load', res))]);
+  D = data;
+  N = D.moments.length - 1;
+  $('#foot').textContent = D.meta.footnote;
+  // The panels cover the map edges: set that padding once (MapLibre adds per-move padding on top).
+  map.setPadding(PAD);
+  fitLithuania();
+  addDataLayers();
+  buildAlerts();
+  buildTimeline();
+  wire();
+  applyUrlState();
+  requestAnimationFrame(frame);
+  window.__ready = true;
+}
+
+const mapErrors = window.mapErrors = [];
+map.on('error', e => mapErrors.push(String(e.error && e.error.message || e.error || e)));
+start();
+</script>
+</body>
+</html>
