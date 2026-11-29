@@ -1,0 +1,65 @@
+# HANDOFF — BubbleGrid (CASSINI Hackathon, Team Helix)
+Deadline: submit on TAIKAI by Sun 29 Nov 15:00 (closes 16:00 Kaunas).
+
+## What BubbleGrid is
+Tells a fleet dispatcher WHY a truck lost GPS: regional interference
+(Kaliningrad), local jammer (likely theft), device fault, or spoofing.
+Combines Teltonika jamming flags (AVL 318: 0 none, 1 warning, 2 critical)
+from many trucks with ~10 roadside Galileo OSNMA anchors, and measures the
+size of the "interference bubble". No new hardware on trucks.
+
+## Done (all on GitHub, main branch)
+- generate_data.py → data/: one simulated night, 3 Nov 2026 02:00–02:30,
+  45 trucks (15 "Baltic Freight" BF-01..15, 30 other fleets), 9 anchors.
+  Events: regional 02:05–02:20 (Klaipėda–Šilutė–Tauragė, anchor A02
+  jammed, checks = -1); theft from 02:08 at a real A1 rest stop near
+  Kaunas (BF-07, X-01, X-02 within ~100 m, anchor A05 "Kaunas east (A1)"
+  ~2 km away clean); BF-07 driven away from 02:20 (engine on, CAN speed,
+  position frozen); fault BF-12 near Vievis from 02:10 (no fix, no
+  jamming); spoofing 02:15–02:25 at Klaipėda port (anchor A01 checks = 0).
+- classifier.py: rules in order — spoofing (anchor osnma_ok=0 or
+  gps_galileo_agree=0, 10 km zone, only trucks with jamming=0) → group
+  jammed trucks by 60 km chaining → regional (radius > 5 km or jammed
+  anchors > 20 km apart) → theft (stationary trucks ≥ 2 min within 300 m,
+  surroundings clean; or engine on + CAN speed > 0 + frozen position,
+  except inside regional zones) → fault (no fix, no jamming, neighbours
+  fine) → jammed but unclear = regional low/medium, never normal → normal.
+  Passing trucks that briefly flag 1 stay normal but become evidence.
+- test_classifier.py: 16 tests, all pass.
+- export.py → web/data/night.json; web/index.html = dispatcher screen
+  (MapLibre, NASA Black Marble night basemap, dark street map on zoom,
+  timeline + Play, Dispatcher/Network toggle, anchor 4-check popups,
+  "D" key = scripted ~30 s demo tour for screen recording).
+
+## In progress: redesign pass (check what is already done in the code)
+1. Alert system: big theft banner (stays until acknowledged, "Show on
+   map"), smaller toasts for spoofing/fault/regional, stacked, max 3.
+2. Map readability: fit tightly to Lithuania, no camera jumps, dim night
+   lights (~0.35), Lithuania border + main highways (A1, A12, A5, A9),
+   only Lithuanian city labels (+ Kaliningrad, Riga).
+3. Trucks with dark outline so they never look like city lights; fault =
+   hollow grey ring; incidents drawn above anchors; BF labels offset.
+4. Anchors quieter: small outlined mint diamonds.
+5. Area labels as pills with collision avoidance (regional and spoofing
+   must not overlap).
+6. Layout: full-height right sidebar (list + auto-selected incident card),
+   chips never covered, footnote and attribution don't overlap.
+7. Consistent counts: Dispatcher view = Baltic Freight only.
+Then screenshots at 02:08, 02:11 (theft banner), 02:12 (BF-07 card zoomed
+to rest stop), 02:18 (regional + spoofing) and fix mismatches.
+
+## Still to do after that
+- Rename column gnss_fix → gnss_status with Teltonika AVL 69 values
+  (1 = GNSS ON with fix, 2 = GNSS ON without fix); update classifier and
+  tests.
+- Record a 30 s, 1920x1080, 60 fps silent video of the D-key tour (OBS),
+  give it to the website team.
+- Commit and push after every working step.
+
+## Facts to keep correct
+- AVL 318 jamming: 0 none, 1 warning (fix kept ≥ 5 s), 2 critical (no fix).
+  Teltonika has a configurable Jamming Detection Delay (example default
+  60 s); jamming detection must be enabled and needs recent firmware.
+- AVL 24 speed is GNSS speed; "moving while invisible" needs CAN-bus speed.
+- All truck data is simulated and labelled as such. Confidence is only
+  high/medium/low. No fake percentages.
