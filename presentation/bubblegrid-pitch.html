@@ -410,7 +410,7 @@ const NB=document.createElement('canvas'),NX=NB.getContext('2d');/* night-lights
 const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const EXP=new URLSearchParams(location.search).get('export');/* ?export=N: slide N, final state, for 1920x1080 stills */
 let W=0,H=0,DPR=1,lastKey='';
-function size(){DPR=Math.min(devicePixelRatio||1,1.75);W=innerWidth;H=innerHeight;
+function size(){DPR=Math.min(devicePixelRatio||1,1.75);W=Math.max(1,innerWidth);H=Math.max(1,innerHeight);
  for(const[c,x]of[[C,X],[S,SX],[NB,NX]]){c.width=Math.round(W*DPR);c.height=Math.round(H*DPR);x.setTransform(DPR,0,0,DPR,0,0)}
  G.width=Math.ceil(W/5);G.height=Math.ceil(H/5);lastKey=''}
 addEventListener('resize',size);size();
@@ -702,7 +702,8 @@ function drawHud(){const{px,txt,sc}=niceScale();const sw=1280*sc,sh=720*sc,ox=(W
  credit(xr,y+18*sc,'Map data © OpenStreetMap contributors, Natural Earth',fs);if(im.length)credit(xr,y+18*sc+fs*1.35,'Imagery © '+im.join(', '),fs)}
 
 let last=performance.now();
-function frame(now){dtNow=Math.min(50,Math.max(1,now-last));last=now;tick(now);setProj();const Sc=scene;
+function frame(now){try{frameBody(now)}catch(e){console.error(e)}requestAnimationFrame(frame)}
+function frameBody(now){dtNow=Math.min(50,Math.max(1,now-last));last=now;tick(now);setProj();const Sc=scene;
  approach('regional',Sc.regional?1:0,.0037);approach('local',Sc.local?1:0,.0037);approach('lone',Sc.lone?1:0,.0037);approach('anchors',Sc.anchors?1:0,.0037);
  approach('parked',Sc.parked?1:0,.0037);approach('glow',Sc.glow?1:0,.0018);approach('rays',Sc.rays?1:0,.0037);
  const key=cam.lat+','+cam.lon+','+cam.k+','+cam.cx+','+cam.cy+','+W+','+H;if(key!==lastKey){drawStatic();lastKey=key}
@@ -747,8 +748,7 @@ function frame(now){dtNow=Math.min(50,Math.max(1,now-last));last=now;tick(now);s
  /* lone device fault */
  if(fade.lone>.01){pj(LONE[0],LONE[1]);const x=PX,y=PY;X.globalAlpha=fade.lone;X.setLineDash([4,5]);X.strokeStyle='#c9d2de';X.lineWidth=1.5;X.beginPath();X.arc(x,y,16,0,7);X.stroke();X.setLineDash([]);dot(x,y,5,'#8d97a6',fade.lone);
   X.globalAlpha=fade.lone;label(X,x+24,y+5,'Silent, nothing around it. Check now.','#dde4ee',17);X.globalAlpha=1}
- drawHud();
- requestAnimationFrame(frame)}
+ drawHud()}
 
 Reveal.initialize({width:1280,height:720,margin:0,hash:false,center:false,transition:'none',backgroundTransition:'none',controls:!EXP,progress:!EXP,slideNumber:EXP?false:'c/t',controlsTutorial:false});
 Reveal.on('ready',()=>{if(EXP){document.documentElement.classList.add('export');const n=+EXP,sec=Reveal.getSlides()[n];Reveal.slide(n,0,sec?sec.querySelectorAll('.fragment').length-1:0)}setScene();cam={...to};from={...to};setProj();if(EXP)for(const k in fade)fade[k]=scene[k]?1:0;for(const n of['orbit','strip','region','regional','stopWide','stopNear','close','lone','orbit2'])prefetch(CAM[n],false);requestAnimationFrame(frame)});
