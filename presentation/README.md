@@ -6,7 +6,7 @@ Team Helix's 3-minute pitch for the CASSINI Hackathon (Challenge #1): six slides
 
 ## Open it
 
-Download `bubblegrid-pitch.html` and open it in Chrome or Edge. Everything is in that one file. The satellite imagery and fonts load from the internet, so be online when you present. Offline, the slides still work but show a plain vector map instead of the imagery.
+Download `bubblegrid-pitch.html` and `demo.mp4` into the same folder and open the HTML file in Chrome or Edge (or download the whole `presentation` folder: Code → Download ZIP). The demo video on slide 4 needs `demo.mp4` next to the HTML file; everything else is inside the HTML file. The satellite imagery and fonts load from the internet, so be online when you present. Offline, the slides still work but show a plain vector map instead of the imagery.
 
 To present: press `F` for full screen, then use the arrow keys or a clicker to advance.
 
@@ -38,7 +38,6 @@ It needs Chrome or Edge and an internet connection, and takes about two minutes.
 
 ## Still to add
 
-- The demo video: save the Streamlit screen recording as `demo.mp4` next to `bubblegrid-pitch.html`. It starts 2 seconds after slide 4 opens.
 - QR codes on slides 4 and 6.
 - Saba's role and the mentor quote on slide 6 (fill it in, or delete the box).
 
