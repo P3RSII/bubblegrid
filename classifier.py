@@ -5,6 +5,11 @@ GPS: normal, regional, theft, fault or spoofing. Each verdict has a
 confidence (high / medium / low), one action sentence and short reasons.
 
 The rules, in order:
+ 0. A truck that goes SILENT (misses its 30 s report) while trucks within
+    1 km of its last position flag jamming, and no truck farther out is
+    jammed, is THEFT: thieves jam GPS and mobile data together. The trucks
+    that flagged jamming are evidence (they stay normal), and the bubble
+    reaches the farthest of them.
  1. Group jammed trucks (jamming >= 1) by chaining neighbours within 60 km.
     - A group wider than 5 km is REGIONAL interference.
     - A compact group is a local bubble. Its stationary trucks are THEFT;
@@ -44,12 +49,15 @@ PASSER_LOOKBACK = timedelta(minutes=2)
 PASSER_MAX_M = 1000           # passing trucks this close add a theft reason
 NEIGHBOUR_KM = 30             # for the fault rule
 ANCHOR_NEAR_KM = 30           # an anchor this close can confirm or deny
+REPORT_EVERY = timedelta(seconds=30)   # trackers report every 30 s
+SILENT_AFTER = timedelta(seconds=30)   # one missed report = silent
+WITNESS_KM = 1.0              # trucks this close to a silent truck can be evidence
+CONFINED_KM = 30              # no other jamming this close = the jammer is local
 
 VERDICTS = {
     "normal":   ("Normal", ""),
-    "regional": ("Regional interference",
-                 "Known wide-area jamming. Keep watching; act only if a truck stops."),
-    "theft":    ("Likely theft", "Call the driver and security now."),
+    "regional": ("Regional interference", "Keep driving."),
+    "theft":    ("Likely theft", "Call the police."),
     "fault":    ("Device fault", "Call the driver to confirm, then book a tracker check."),
     "spoofing": ("Positions untrusted", "Do not trust positions here. Confirm by phone."),
 }
@@ -82,6 +90,15 @@ def extent_km(points):
 
 def hhmm(t):
     return t.strftime("%H:%M")
+
+
+def km_text(km):
+    return f"{km:.0f} km" if km >= 1.5 else f"{km:.1f} km"
+
+
+def short_name(anchor):
+    """'Klaipėda–Gargždai (A1)' -> 'Klaipėda'."""
+    return anchor["name"].split("–")[0].split(" (")[0]
 
 
 # --- Loading -----------------------------------------------------------------
@@ -231,17 +248,19 @@ def classify_regional(group, anchors, result, areas):
     else:
         confidence = "low"
 
-    shared = [f"{n} trucks across about {extent_km(group):.0f} km flag jamming"]
-    if others:
-        shared.append(f"{others} of them belong to other fleets")
+    shared = [f"Trucks are hit across {extent_km(group):.0f} km at the same time, "
+              f"so the source is far away and powerful."]
     if jammed_anchors:
-        shared.append(f"Anchor {jammed_anchors[0]['name']} is jammed")
+        shared.append(f"The anchor near {short_name(jammed_anchors[0])} is hit too.")
     else:
-        shared.append("No anchor in the area confirms it yet")
+        shared.append("No anchor in the area is hit yet, so we are less sure.")
+    if others:
+        shared.append(f"{others} of the {n} trucks belong to other fleets, "
+                      f"so it is not a problem with our trucks.")
 
     for r in group:
-        own = "This truck has no position fix" if r["fix"] == 0 else \
-              "This truck still has a fix but flags noise"
+        own = "This truck lost its position fix; it comes back after the area." if r["fix"] == 0 \
+              else "This truck still has a fix but flags noise."
         result[r["id"]] = verdict("regional", confidence, shared + [own])
 
     areas.append({"kind": "regional", "lat": centre["lat"], "lon": centre["lon"],
@@ -284,22 +303,18 @@ def classify_local(group, hist, anchors, t, invisible, result, areas):
         mins = int(parked_for.total_seconds() // 60)
 
         if r["ignition"] == 0:
-            first = f"Parked {mins} min, jamming since {hhmm(jammed_from)}"
+            first = f"Parked {mins} min with the engine off, and jammed since {hhmm(jammed_from)}."
         else:
-            first = f"Stopped {mins} min with engine on, jamming since {hhmm(jammed_from)}"
-        reasons = [first]
-        if len(parked) > 1:
-            reasons.append(f"{len(parked) - 1} other parked truck"
-                           f"{'s' if len(parked) > 2 else ''} jammed within {spread_m} m")
+            first = f"Stopped {mins} min with the engine on, and jammed since {hhmm(jammed_from)}."
+        reasons = [f"Only trucks within about {max(radius_m, spread_m)} m are hit, "
+                   f"so the jammer is right here.", first]
         if anchor is not None:
-            reasons.append(f"Anchor {anchor['name']}, {dist(centre, anchor):.1f} km away, "
-                           f"is {'clean' if anchor_clean else anchor['status']}")
+            reasons.append(f"The anchor {km_text(dist(centre, anchor))} away is "
+                           + ("clean, so this is not regional interference." if anchor_clean
+                              else f"{anchor['status']} too."))
         nearest_passer = min(passers.values(), default=None)
-        if len(passers) == 1:
-            reasons.append(f"A passing truck also flagged noise {nearest_passer:.0f} m away")
-        elif passers:
-            reasons.append(f"{len(passers)} passing trucks also flagged noise, "
-                           f"nearest {nearest_passer:.0f} m away")
+        if passers:
+            reasons.append(f"A passing truck also flagged noise about {nearest_passer:.0f} m away.")
 
         long_park = parked_for >= LONG_PARK
         if long_park and anchor_clean:
@@ -313,7 +328,8 @@ def classify_local(group, hist, anchors, t, invisible, result, areas):
     # Trucks driving past stay normal, with the reason they flagged jamming.
     for tid, d_m in passers.items():
         if result[tid]["status"] == "normal":
-            result[tid] = verdict("normal", reasons=[f"Drove past a jammer {d_m:.0f} m away"])
+            result[tid] = verdict("normal", reasons=[
+                f"Drove past a jammer about {d_m:.0f} m away. Evidence only; this truck is fine."])
 
     areas.append({"kind": "theft", "lat": centre["lat"], "lon": centre["lon"],
                   "radius_m": radius_m, "trucks": sorted(parked_ids),
@@ -321,18 +337,82 @@ def classify_local(group, hist, anchors, t, invisible, result, areas):
     return set(passers)
 
 
+def find_witnesses(tid, hist, t):
+    """Trucks that flagged jamming within WITNESS_KM of a silent truck's last
+    position since it went silent. Returns {truck_id: farthest flag in m}."""
+    last = hist[tid][-1]
+    since = last["t"] + REPORT_EVERY
+    witnesses = {}
+    for oid, h in hist.items():
+        if oid == tid:
+            continue
+        flags = [dist(last, r) * 1000 for r in h
+                 if since - REPORT_EVERY <= r["t"] <= t and r["jamming"] >= 1
+                 and dist(last, r) <= WITNESS_KM]
+        if flags:
+            witnesses[oid] = max(flags)
+    return witnesses
+
+
+def classify_silent(tid, witnesses, hist, live, anchors, t, result, areas):
+    """Theft: a truck goes silent while only trucks right around it flag jamming."""
+    last = hist[tid][-1]
+    since = last["t"] + REPORT_EVERY
+    # Confined: no truck between WITNESS_KM and CONFINED_KM is jammed right now.
+    if any(r["jamming"] >= 1 and WITNESS_KM < dist(last, r) <= CONFINED_KM for r in live.values()):
+        return False
+
+    radius_m = max(50, round(max(witnesses.values()) / 10) * 10)
+    anchor = nearest_anchor(last, anchors)
+    anchor_clean = anchor is not None and anchor["status"] == "clean"
+    moving = [w for w in witnesses if not is_stationary(hist[w], t)]
+    parked = len(witnesses) - len(moving)
+
+    reasons = [f"Only trucks within about {radius_m} m are hit, so the jammer is right here."]
+    if anchor is not None:
+        reasons.append(f"The anchor {km_text(dist(last, anchor))} away is "
+                       + ("clean, so this is not regional interference." if anchor_clean
+                          else f"{anchor['status']} too."))
+    reasons.append(f"{tid} went silent at {hhmm(since)} while its neighbors kept reporting.")
+    who = []
+    if parked:
+        who.append(f"{parked} truck{'s' if parked > 1 else ''} parked beside it")
+    if moving:
+        who.append("a passing truck" if len(moving) == 1 else f"{len(moving)} passing trucks")
+    reasons.append(f"{' and '.join(who).capitalize()} flagged jamming.")
+
+    if anchor_clean and len(witnesses) >= 2:
+        confidence = "high"
+    elif anchor_clean or len(witnesses) >= 2:
+        confidence = "medium"
+    else:
+        confidence = "low"
+    silent_min = int((t - since + REPORT_EVERY).total_seconds() // 60)
+    result[tid] = verdict("theft", confidence, reasons, bubble_radius_m=radius_m,
+                          headline=f"Silent for {silent_min} min", silent_since=hhmm(since))
+
+    for w, d_m in witnesses.items():
+        result[w] = verdict("normal", reasons=[
+            f"Flagged jamming about {d_m:.0f} m from a silent truck nearby (a jammer). "
+            f"Evidence only; this truck is fine."])
+    areas.append({"kind": "theft", "lat": last["lat"], "lon": last["lon"], "radius_m": radius_m,
+                  "trucks": sorted([tid, *witnesses]), "silent": tid,
+                  "anchors": [anchor["id"]] if anchor else []})
+    return True
+
+
 def classify_invisible(r, hist, anchors, result):
     h = hist[r["id"]]
     last_fix = next((x for x in reversed(h) if x["fix"]), None)
-    reasons = [f"Truck is moving while invisible to GPS "
-               f"(position frozen, engine on, {r['speed']:.0f} km/h)",
-               f"Jamming since {hhmm(run_since(h, lambda x: x['jamming'] >= 1))}"]
-    if last_fix is not None:
-        reasons.append(f"Last real position fix at {hhmm(last_fix['t'])}")
+    reasons = [f"Moving while invisible: the engine is on and it drives {r['speed']:.0f} km/h, "
+               f"but its GPS position is frozen.",
+               f"GPS jammed since {hhmm(run_since(h, lambda x: x['jamming'] >= 1))}"
+               + (f"; last real position at {hhmm(last_fix['t'])}." if last_fix else ".")]
     anchor = nearest_anchor(r, anchors)
     if anchor is not None and anchor["status"] == "clean":
-        reasons.append(f"Anchor {anchor['name']}, {dist(r, anchor):.1f} km from "
-                       f"the last position, is clean")
+        reasons.append(f"The anchor {km_text(dist(r, anchor))} from its last position is clean, "
+                       f"so this is not regional interference.")
+    reasons.append("Someone is driving it away with a jammer on board.")
     result[r["id"]] = verdict("theft", "high", reasons,
                               headline="Moving while invisible to GPS")
 
@@ -343,21 +423,23 @@ def classify_isolated(r, jammed, anchors, result):
               and dist(r, o) <= ISOLATED_CONTEXT_KM]
     jammed_anchors = [a for a in anchors if a["status"] == "jammed"
                       and dist(r, a) <= ISOLATED_CONTEXT_KM]
-    own = "This truck has no position fix" if r["fix"] == 0 else \
-          "This truck still has a fix but flags noise"
+    own = "This truck lost its position fix." if r["fix"] == 0 else \
+          "This truck still has a fix but flags noise."
 
     if others or jammed_anchors:
-        reasons = [f"No other jammed truck within {GROUP_LINK_KM} km"]
+        reasons = [f"No other truck within {GROUP_LINK_KM} km is hit, but the same night "
+                   f"has jamming nearby, so it is likely the same regional event."]
         if others:
             nearest = min(dist(r, o) for o in others)
-            reasons.append(f"Other trucks {nearest:.0f} km away also flag jamming")
+            reasons.append(f"Other trucks {nearest:.0f} km away are hit too.")
         if jammed_anchors:
             a = min(jammed_anchors, key=lambda a: dist(r, a))
-            reasons.append(f"Anchor {a['name']}, {dist(r, a):.0f} km away, is jammed")
+            reasons.append(f"The anchor near {short_name(a)}, {dist(r, a):.0f} km away, is hit.")
         result[r["id"]] = verdict("regional", "medium", reasons + [own])
     else:
-        reasons = ["Only this truck flags jamming",
-                   f"No jammed trucks or anchors within {ISOLATED_CONTEXT_KM} km", own]
+        reasons = ["Only this truck flags jamming and nothing nearby is hit, "
+                   "so the cause is unclear.",
+                   f"No jammed trucks or anchors within {ISOLATED_CONTEXT_KM} km.", own]
         result[r["id"]] = verdict("regional", "low", reasons,
                                   action="Unclear. Call the driver.")
 
@@ -370,15 +452,15 @@ def classify_fault(r, hist, now, anchors, result):
     lost_for = now[r["id"]]["t"] - lost_since
     anchor = nearest_anchor(r, anchors)
 
-    reasons = [f"No position fix since {hhmm(lost_since)}",
-               "Tracker reports no jamming"]
+    reasons = [f"It lost its position fix at {hhmm(lost_since)} but reports no jamming."]
     if fine:
-        reasons.append(f"{len(fine)} truck{'s' if len(fine) > 1 else ''} "
-                       f"within {NEIGHBOUR_KM} km {'are' if len(fine) > 1 else 'is'} fine")
+        reasons.append(f"{len(fine)} truck{'s' if len(fine) > 1 else ''} within {NEIGHBOUR_KM} km "
+                       f"{'are' if len(fine) > 1 else 'is'} fine, so it is not interference.")
     else:
-        reasons.append(f"No other trucks within {NEIGHBOUR_KM} km to compare")
+        reasons.append(f"No other trucks within {NEIGHBOUR_KM} km to compare with.")
     if anchor is not None and anchor["status"] == "clean":
-        reasons.append(f"Anchor {anchor['name']} is clean")
+        reasons.append(f"The anchor near {short_name(anchor)} is clean.")
+    reasons.append("So the tracker or its antenna is the likely problem.")
 
     if len(fine) >= 2 and lost_for >= STATIONARY_MIN:
         confidence = "high"
@@ -395,16 +477,11 @@ def classify_spoofing(anchor, hist, now, result, areas):
     confidence = "high" if anchor["osnma_ok"] == 0 and anchor["agree"] == 0 else "medium"
 
     for r in inside:
-        reasons = []
-        where = f"Anchor {anchor['name']}, {dist(anchor, r):.1f} km away"
+        where = f"The anchor at {short_name(anchor)}, {km_text(dist(anchor, r))} away,"
         if anchor["osnma_ok"] == 0:
-            reasons.append(f"{where}: Galileo signature check fails")
+            reasons = [f"{where} says the Galileo signatures fail, so signals here are faked."]
         else:
-            reasons.append(f"{where}: GPS and Galileo disagree")
-        if anchor["osnma_ok"] == 0 and anchor["agree"] == 0:
-            reasons.append("GPS and Galileo positions disagree there")
-        if anchor["clock_ok"] == 0:
-            reasons.append("The anchor's clock jumped")
+            reasons = [f"{where} sees GPS and Galileo disagree, so signals here are faked."]
 
         h = hist[r["id"]]
         if len(h) >= 2:
@@ -412,8 +489,10 @@ def classify_spoofing(anchor, hist, now, result, areas):
             expected_m = h[-1]["speed"] / 3.6 * (h[-1]["t"] - h[-2]["t"]).total_seconds()
             if jump_m > expected_m + 100:
                 parked = " while parked" if r["ignition"] == 0 else ""
-                reasons.append(f"Reported position jumped {jump_m:.0f} m{parked}")
-        reasons.append("No jamming flag: the signal is faked, not blocked")
+                reasons.append(f"Its reported position jumped {jump_m:.0f} m{parked}.")
+        if anchor["osnma_ok"] == 0 and anchor["agree"] == 0:
+            reasons.append("GPS and Galileo positions disagree there.")
+        reasons.append("No jamming flag: the signal is faked, not blocked.")
         result[r["id"]] = verdict("spoofing", confidence, reasons)
 
     areas.append({"kind": "spoofing", "lat": anchor["lat"], "lon": anchor["lon"],
@@ -431,7 +510,9 @@ def classify_at(night, t):
         h = [r for r in rows if r["t"] <= t]
         if h:
             hist[tid] = h
-    now = {tid: h[-1] for tid, h in hist.items()}
+    last = {tid: h[-1] for tid, h in hist.items()}
+    silent = {tid for tid, r in last.items() if t - r["t"] >= SILENT_AFTER}
+    now = {tid: r for tid, r in last.items() if tid not in silent}   # trucks reporting now
 
     anchors = []
     for aid, a in night["anchors"].items():
@@ -439,14 +520,26 @@ def classify_at(night, t):
         if state:
             anchors.append({**a, **state})
 
-    result = {tid: verdict("normal") for tid in now}
+    result = {tid: verdict("normal") for tid in last}
     areas = []
 
-    jammed = [r for r in now.values() if r["jamming"] >= 1]
+    # 0. Silent trucks: theft if only the trucks right around them flag jamming
+    witnesses_all = set()
+    for tid in sorted(silent):
+        witnesses = find_witnesses(tid, hist, t)
+        if witnesses and classify_silent(tid, witnesses, hist, now, anchors, t, result, areas):
+            witnesses_all |= set(witnesses)
+        else:
+            mins = int((t - last[tid]["t"]).total_seconds() // 60)
+            result[tid] = verdict("fault", "low", [
+                f"No messages for {mins} min and no truck nearby flags jamming, "
+                f"so it may just be out of mobile coverage."])
+
+    jammed = [r for r in now.values() if r["jamming"] >= 1 and r["id"] not in witnesses_all]
     invisible = {r["id"] for r in jammed if is_moving_invisible(hist[r["id"]], t)}
 
     # 1. Jammed trucks: regional group or local theft bubble
-    in_regional, passers = set(), set()
+    in_regional, passers = set(), set(witnesses_all)
     for group in group_jammed(jammed):
         if extent_km(group) >= REGIONAL_MIN_EXTENT_KM:
             classify_regional(group, anchors, result, areas)

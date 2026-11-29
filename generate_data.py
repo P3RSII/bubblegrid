@@ -141,10 +141,15 @@ ANCHORS = [
 REGIONAL = dict(lat=55.35, lon=21.85, radius_km=50, edge_km=6,
                 start=at(2, 5), end=at(2, 20), anchor="A02")
 
-# 2. Thief's jammer in the truck parking of the A1 rest stop at Vosyliškės,
-#    east of Kaunas (point source; the parked trucks are within ~100 m).
-JAMMER = dict(lat=54.88623, lon=24.18347, jam_m=200, noise_m=400,
-              start=at(2, 8), end=NIGHT_END + STEP)
+# 2. Theft at the A1 truck stop at Vosyliškės, east of Kaunas. From 02:08 the
+#    thieves jam GPS and mobile data in BF-07 together, so BF-07 goes SILENT:
+#    no records at all. For a few minutes the trucks parked beside it flag
+#    jamming (they keep 4G, so they keep reporting): X-01 at ~35 m loses its
+#    fix (2), X-02 at ~70 m gets a warning (1). A truck passing on the A1
+#    flags noise ~200 m away. Anchor A05, 2 km away, stays clean.
+JAMMER = dict(lat=54.88623, lon=24.18347, jam_m=50, noise_m=260,
+              start=at(2, 8), end=at(2, 13) + STEP)
+SILENT = dict(truck="BF-07", start=at(2, 8), end=at(2, 20))
 
 # 2b. From 02:20 the thieves drive BF-07 away along A1 towards Vilnius.
 #     It stays jammed with no fix, so its reported position stays frozen at
@@ -167,8 +172,9 @@ def active(event, t):
 
 # --- Trucks ----------------------------------------------------------------
 
-# Truck parking beside the A1 at Vosyliškės, about 70 m north of the carriageway.
-REST_STOP_KAUNAS = [(54.88627, 24.18345), (54.88635, 24.18295), (54.88607, 24.18402)]
+# Truck parking beside the A1 at Vosyliškės, about 70 m north of the carriageway:
+# BF-07 (where the jammer is), X-01 ~35 m west, X-02 ~70 m east.
+REST_STOP_KAUNAS = [(54.88623, 24.18347), (54.88636, 24.18297), (54.88597, 24.18446)]
 PORT_KLAIPEDA = [(55.7050, 21.1300), (55.6990, 21.1270), (55.7080, 21.1350),
                  (55.6960, 21.1330)]
 
@@ -208,21 +214,12 @@ OTHER_FLEETS = [
     ("X-12", ("drive", "A1", 14, -1, None)),          # near BF-12
     ("X-13", ("drive", "A1", 12, +1, 70)),            # near BF-12
     ("X-14", ("park", 54.7050, 25.0900)),              # near BF-12
-    ("X-15", ("drive", "A1", 5, +1, None)),
-    ("X-16", ("drive", "A1", 8, -1, None)),
-    ("X-17", ("drive", "VIA_BALTICA", 0, +1, None)),
-    ("X-18", ("drive", "VIA_BALTICA", 4, -1, None)),
-    ("X-19", ("drive", "VIA_BALTICA", 5, +1, None)),
-    ("X-20", ("drive", "VIA_BALTICA", 9, -1, None)),
-    ("X-21", ("drive", "A9", 2, -1, None)),
-    ("X-22", ("drive", "A12", 0, +1, None)),
-    ("X-23", ("drive", "A1", 10, +1, None)),
-    ("X-24", ("drive", "A1", 11, -1, 86.9)),          # passes the jammer ~300 m, 02:10
-    ("X-25", ("park", 55.7030, 24.3330)),
-    ("X-26", ("park", 54.9480, 23.8050)),
-    ("X-27", ("drive", "A1", 8, +1, 75.0)),           # passes the jammer ~300 m, 02:18
-    ("X-28", ("drive", "VIA_BALTICA", 2, +1, None)),
-    ("X-29", ("drive", "A9", 0, +1, None)),
+    # Fewer normal context trucks than before so the map stays calm.
+    ("X-16", ("drive", "A1", 8, -1, 80)),
+    ("X-18", ("drive", "VIA_BALTICA", 4, -1, 78)),
+    ("X-23", ("drive", "A1", 10, +1, 82)),
+    ("X-24", ("drive", "A1", 11, -1, 87.5)),          # passes the jammer ~200 m, 02:10
+    ("X-27", ("drive", "A1", 9, +1, 77.2)),           # passes the jammer ~200 m, 02:08
     ("X-30", ("park", 55.5320, 22.9100)),              # Kryžkalnis truck stop
 ]
 
@@ -360,6 +357,11 @@ def simulate_trucks(rng):
                 # interference). The device-fault tracker reports 0.
                 rep_speed = v if (driven_away or in_regional) else 0.0
 
+            # Silent: GPS and mobile data jammed together, nothing gets out.
+            if tid == SILENT["truck"] and active(SILENT, t):
+                affected["theft"].add(tid)
+                continue
+
             rows.append({
                 "timestamp": t.isoformat(),
                 "truck_id": tid,
@@ -437,7 +439,7 @@ def main():
     print("Events:")
     labels = {
         "regional": "02:05-02:20 regional interference, SW Lithuania (A02 jammed)",
-        "theft":    "02:08-      local jammer at Kaunas rest stop; "
+        "theft":    "02:08-02:20 BF-07 silent at the A1 truck stop, neighbours flag jamming; "
                     "02:20- BF-07 driven away at 40 km/h, still jammed, position frozen",
         "fault":    "02:10-      device fault near Vilnius",
         "spoofing": "02:15-02:25 spoofing at Klaipėda port (A01 spoofed)",

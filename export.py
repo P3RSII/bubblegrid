@@ -31,7 +31,7 @@ PLACES = [
     ("Kryžkalnis", 55.530, 22.905),
     ("Raseiniai", 55.381, 23.116),
     ("Kaunas", 54.898, 23.903),
-    ("Kaunas rest stop", 54.8862, 24.1835),
+    ("Kaunas A1 truck stop", 54.8862, 24.1835),
     ("Kaišiadorys", 54.866, 24.452),
     ("Elektrėnai", 54.786, 24.661),
     ("Vievis", 54.770, 24.800),
@@ -77,7 +77,8 @@ def bubble_from_area(area, verdicts, now):
                                     area["lat"], area["lon"]) <= 1):
                 bf.append(tid)
         radius_m = area["radius_m"]
-        label, size = f"About {radius_m} m", f"{radius_m} m"
+        shown = round_to(radius_m, 50) if radius_m >= 100 else radius_m
+        label, size = f"About {shown} m", f"{shown} m"
     elif kind == "regional":
         radius_m = round(area["radius_km"] * 1000)
         label = "Regional interference — no theft alarm"
@@ -94,7 +95,8 @@ def measure(tid, v, areas, row):
     """The mono size line on the incident card."""
     if v["status"] == "theft":
         if v.get("bubble_radius_m"):
-            return f"bubble ≈ {v['bubble_radius_m']} m"
+            r = v["bubble_radius_m"]
+            return f"bubble ≈ {round_to(r, 50) if r >= 100 else r} m"
         return "position frozen, truck moving"
     for a in areas:
         if tid in a["trucks"] and a["kind"] == v["status"]:
@@ -118,12 +120,14 @@ def main():
 
     for t in times:
         verdicts, areas = classify_moment(night, t)
-        now = {tid: next(r for r in rows if r["t"] == t)
+        # Last record per truck; a silent truck stays at its last known position.
+        now = {tid: [r for r in rows if r["t"] <= t][-1]
                for tid, rows in night["trucks"].items()}
 
         trucks, incidents = [], {}
         for tid in sorted(now):
             r, v = now[tid], verdicts[tid]
+            silent = r["t"] < t
             prev = status_since.get(tid)
             if prev is None or prev[0] != v["status"]:
                 status_since[tid] = (v["status"], t)
@@ -139,6 +143,11 @@ def main():
                 "fleet": "bf" if is_bf else "other",
                 "lat": round(r["lat"], 6), "lon": round(r["lon"], 6),
                 "status": v["status"], "confidence": v["confidence"],
+                # Raw tracker signals the page may show (no rules): silent = no
+                # report this moment; jamming = the AVL 318 flag it just sent.
+                "silent": silent,
+                "silent_min": int((t - r["t"]) / timedelta(minutes=1)) if silent else 0,
+                "jamming": 0 if silent else r["jamming"],
             })
             if is_bf:
                 since = status_since[tid][1]
@@ -153,6 +162,7 @@ def main():
                     "measure": measure(tid, v, areas, r),
                     "place": place_name(r["lat"], r["lon"]),
                     "minutes": int((t - since) / timedelta(minutes=1)),
+                    "silent": silent,
                     "lat": round(r["lat"], 6), "lon": round(r["lon"], 6),
                 }
 
@@ -178,8 +188,7 @@ def main():
             "end": times[-1].strftime("%H:%M:%S"),
             "step_s": 30,
             "simulated": True,
-            "footnote": "Truck positions simulated. Regional area based on real "
-                        "interference over Lithuania, 3 Nov 2026.",
+            "footnote": "Fleet and anchor data are simulated.",
             "labels": {s: label for s, (label, _) in VERDICTS.items()},
         },
         "anchors": [{"id": a["id"], "name": a["name"], "lat": a["lat"], "lon": a["lon"]}

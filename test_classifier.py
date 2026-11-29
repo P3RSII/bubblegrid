@@ -55,20 +55,64 @@ class TestTheft(unittest.TestCase):
     def test_bf01_passing_by_is_normal(self):
         self.assertEqual(self.v["BF-01"]["status"], "normal")
 
-    def test_bubble_uses_only_parked_trucks(self):
+    def test_bubble_reaches_the_farthest_truck_that_flagged(self):
+        """Radius = centre to the farthest flagging truck (passing ones too) = ~200 m."""
         theft = [a for a in self.areas if a["kind"] == "theft"]
         self.assertEqual(len(theft), 1)
-        self.assertEqual(theft[0]["trucks"], ["BF-07", "X-01", "X-02"])
-        self.assertLessEqual(theft[0]["radius_m"], 150)
+        self.assertEqual(theft[0]["silent"], "BF-07")
+        self.assertTrue({"BF-07", "X-01", "X-02"} <= set(theft[0]["trucks"]))
+        self.assertTrue(180 <= theft[0]["radius_m"] <= 220, theft[0]["radius_m"])
 
     def test_passing_truck_is_a_reason(self):
         self.assertTrue(any("passing truck" in r for r in self.v["BF-07"]["reasons"]),
                         self.v["BF-07"]["reasons"])
 
+    def test_reasons_explain_the_idea(self):
+        reasons = " ".join(self.v["BF-07"]["reasons"])
+        self.assertIn("so the jammer is right here", reasons)
+        self.assertIn("so this is not regional interference", reasons)
+        self.assertIn("went silent", reasons)
+        self.assertEqual(self.v["BF-07"]["action"], "Call the police.")
+
+    def test_neighbours_are_evidence_not_suspects(self):
+        for tid in ("X-01", "X-02"):
+            self.assertEqual(self.v[tid]["status"], "normal", tid)
+            self.assertIn("Evidence only", self.v[tid]["reasons"][0])
+
     def test_rest_stop_is_its_own_group(self):
         regional = [a for a in self.areas if a["kind"] == "regional"]
         self.assertEqual(len(regional), 1)
         self.assertNotIn("BF-07", regional[0]["trucks"])
+
+
+class TestSilentTheft(unittest.TestCase):
+    def test_bf07_sends_nothing_from_0208_to_0220(self):
+        times = {r["t"].strftime("%H:%M:%S") for r in NIGHT["trucks"]["BF-07"]}
+        self.assertIn("02:07:30", times)
+        self.assertFalse({t for t in times if "02:08:00" <= t < "02:20:00"})
+
+    def test_neighbours_keep_4g_and_flag_jamming_briefly(self):
+        for tid in ("X-01", "X-02"):
+            rows = NIGHT["trucks"][tid]
+            self.assertTrue(all(r["gsm"] == 1 for r in rows))
+            flagged = [r for r in rows if r["jamming"] >= 1]
+            self.assertTrue(2 <= len(flagged) <= 14, (tid, len(flagged)))   # a few minutes
+
+    def test_theft_from_the_first_silent_moment(self):
+        v, _ = classify_at(NIGHT, at("02:08:00"))
+        self.assertEqual(v["BF-07"]["status"], "theft")
+        self.assertEqual(v["X-01"]["status"], "normal")
+
+    def test_anchor_a05_stays_clean(self):
+        for t in ("02:08:00", "02:12:00", "02:18:00"):
+            self.assertEqual(NIGHT["anchor_states"][("A05", __import__("datetime").datetime.fromisoformat(at(t)))]["status"], "clean")
+
+
+class TestPlainActions(unittest.TestCase):
+    def test_regional_says_keep_driving(self):
+        v, _ = classify_at(NIGHT, at("02:10:00"))
+        self.assertEqual(v["BF-02"]["action"], "Keep driving.")
+        self.assertIn("so the source is far away and powerful", v["BF-02"]["reasons"][0])
 
 
 class TestDriveAway(unittest.TestCase):
@@ -77,7 +121,7 @@ class TestDriveAway(unittest.TestCase):
         bf07 = v["BF-07"]
         self.assertEqual(bf07["status"], "theft")
         self.assertEqual(bf07["confidence"], "high")
-        self.assertTrue(any("moving while invisible" in r for r in bf07["reasons"]),
+        self.assertTrue(any("moving while invisible" in r.lower() for r in bf07["reasons"]),
                         bf07["reasons"])
         self.assertFalse(any(r.startswith("Parked") for r in bf07["reasons"]),
                          bf07["reasons"])
@@ -95,14 +139,14 @@ class TestNeverNormalWhenJammed(unittest.TestCase):
         self.assertEqual(v["X-06"]["status"], "regional")
 
     def test_every_jammed_truck_has_a_verdict(self):
-        """All night: jamming >= 1 is never plain normal (passers say why)."""
+        """All night: jamming >= 1 is never plain normal (evidence trucks say why)."""
         times = sorted({r["t"] for rows in NIGHT["trucks"].values() for r in rows})
         for t in times:
             v, _ = classify_at(NIGHT, t)
             for tid, rows in NIGHT["trucks"].items():
-                row = next(r for r in rows if r["t"] == t)
-                if row["jamming"] >= 1 and v[tid]["status"] == "normal":
-                    self.assertTrue(any("Drove past a jammer" in r for r in v[tid]["reasons"]),
+                row = next((r for r in rows if r["t"] == t), None)
+                if row and row["jamming"] >= 1 and v[tid]["status"] == "normal":
+                    self.assertTrue(any("Evidence only" in r for r in v[tid]["reasons"]),
                                     f"{tid} at {t:%H:%M:%S} is jammed but normal")
 
 
