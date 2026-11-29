@@ -198,6 +198,14 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #caption .kicker { font-family: var(--display); font-size: 18px; font-weight: 500; color: var(--muted); margin-bottom: 8px; }
 #caption .text { font-family: var(--display); font-size: 42px; font-weight: 400; line-height: 1.12; letter-spacing: -0.005em; }
 #caption .text em { font-style: normal; color: var(--accent, var(--text)); }
+#caption .cap.verdict .text { font-size: 66px; font-weight: 500; line-height: 1.04; }
+#caption .cap.verdict .kicker { font-size: 20px; }
+/* Edge marker: points at the clean anchor when it is off-screen */
+#edge { position: absolute; z-index: 2; left: 0; top: 0; display: none; align-items: center; gap: 8px; padding: 6px 10px;
+        background: rgba(3, 6, 13, 0.78); border: 1px solid var(--hair); border-radius: var(--radius);
+        font-family: var(--display); font-size: 15px; font-weight: 500; white-space: nowrap; pointer-events: none; }
+#edge .arrow { width: 0; height: 0; border-left: 6px solid transparent; border-right: 6px solid transparent; border-bottom: 10px solid currentColor; }
+#edge .ed { width: 10px; height: 10px; transform: rotate(45deg); background: currentColor; border: 1.5px solid var(--page); }
 .lbl.truck .timer { font-weight: 400; color: var(--text); margin-left: 8px; padding: 1px 6px; border-radius: 3px; background: rgba(3, 6, 13, 0.75); }
 
 .maplibregl-canvas { cursor: default; }
@@ -209,6 +217,7 @@ body.touring, body.touring * { cursor: none !important; }
 <div id="labels"></div>
 <div id="scrim"></div>
 <div id="caption"></div>
+<div id="edge"><span class="arrow"></span><span class="ed"></span><span class="et"></span></div>
 
 <div id="brand" class="panel">
   <div class="fleetline">Baltic Freight · Dispatcher</div>
@@ -1081,6 +1090,29 @@ function advancePlayback(now, dt) {
   if (S.autoCam) for (const c of CAMS) if (before < c.i && S.tf >= c.i) autoFly(c.target);
   if (S.tf >= N) { S.playing = false; if (S.autoCam) autoFly('lithuania'); }
 }
+// Edge marker: when the theft bubble's anchor is off-screen, point at it from the edge.
+function updateEdgeMarker() {
+  const el = $('#edge');
+  const b = map.getZoom() >= 12 && moment().bubbles.find(x => x.status === 'theft' && x.anchors.length);
+  const a = b && D.anchors.find(x => x.id === b.anchors[0]);
+  if (!a) { el.style.display = 'none'; return; }
+  const W = innerWidth, H = innerHeight;
+  const box = { x0: PAD.left, x1: W - PAD.right, y0: PAD.top + 60, y1: H - PAD.bottom - 20 };
+  const p = map.project([a.lon, a.lat]);
+  if (p.x > box.x0 && p.x < box.x1 && p.y > box.y0 && p.y < box.y1) { el.style.display = 'none'; return; }
+  const c = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, d = { x: p.x - c.x, y: p.y - c.y };
+  const t = Math.min(Math.abs((d.x > 0 ? box.x1 - c.x : c.x - box.x0) / (d.x || 1e-9)),
+                     Math.abs((d.y > 0 ? box.y1 - c.y : c.y - box.y0) / (d.y || 1e-9)));
+  const st = moment().anchors.find(x => x.id === a.id).status;
+  el.style.color = ANCHOR_COLORS[st];
+  el.querySelector('.et').textContent = `Anchor ${km(b, a).toFixed(1)} km · ${st}`;
+  el.querySelector('.arrow').style.transform = `rotate(${Math.atan2(d.y, d.x) * 180 / Math.PI + 90}deg)`;
+  el.style.display = 'flex';
+  const w = el.offsetWidth, h = el.offsetHeight;
+  const x = Math.max(box.x0, Math.min(box.x1 - w, c.x + d.x * t - w / 2));
+  const y = Math.max(box.y0, Math.min(box.y1 - h, c.y + d.y * t - h / 2));
+  el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+}
 let capKey = null;
 function updateCaption(now) {
   let cap = null;
@@ -1095,7 +1127,7 @@ function updateCaption(now) {
   $('#scrim').classList.toggle('on', !!cap);
   if (!cap) return;
   const el = document.createElement('div');
-  el.className = 'cap';
+  el.className = 'cap' + (cap.verdict ? ' verdict' : '');
   el.style.setProperty('--accent', cap.accent ? COLORS[cap.accent] : 'var(--text)');
   el.innerHTML = (cap.kicker ? `<div class="kicker">${esc(cap.kicker)}</div>` : '') + `<div class="text">${cap.text}</div>`;
   setTimeout(() => { box.appendChild(el); void el.offsetWidth; el.classList.add('on'); }, old ? 350 : 0);
@@ -1116,45 +1148,57 @@ function animateTime(from, to, ms, me) {
     requestAnimationFrame(step);
   });
 }
+// The 30-second video story. Times are seconds from pressing D.
+const TOUR = {
+  overview:   { at: 0,  caption: { kicker: 'Lithuania, 02:00', text: "Baltic Freight's trucks on the road." } },
+  west:       { at: 3,  caption: { kicker: 'West Lithuania', accent: 'regional',
+                                   text: 'Many trucks hit across kilometers. The anchor is hit too. <em>Regional interference: keep driving.</em>' } },
+  truckStop:  { at: 10 },
+  slowMotion: { at: 13, caption: { kicker: 'Kaunas, A1 truck stop', accent: 'theft',
+                                   text: 'One parked truck goes silent. Only its neighbors flag noise. The anchor stays clean.' } },
+  verdict:    { at: 23, caption: { kicker: 'BF-07 · Kaunas A1 truck stop', accent: 'theft', verdict: true,
+                                   text: 'Likely theft. <em>Call the police.</em>' } },
+  end:        { at: 30 },
+};
 async function runTour() {
   if (tour) return;
   const me = tour = { stopped: false };
   document.body.classList.add('touring');
   const t0 = performance.now();
-  const at = ms => new Promise(res => { const tick = () => (me.stopped || performance.now() - t0 >= ms) ? res() : requestAnimationFrame(tick); tick(); });
+  const at = s => new Promise(res => { const tick = () => (me.stopped || performance.now() - t0 >= s * 1000) ? res() : requestAnimationFrame(tick); tick(); });
   const guard = () => { if (me.stopped) throw new Error('stopped'); };
-  const i0211 = indexOfTime('02:11:00'), i0212 = indexOfTime('02:12:00'), i0222 = indexOfTime('02:22:00');
-  const theft = D.moments[i0212].bubbles.find(b => b.status === 'theft');
+  const idx = t => indexOfTime(t);
+  const theft = D.moments.find(m => m.bubbles.some(b => b.status === 'theft')).bubbles.find(b => b.status === 'theft');
+  const cubic = { easing: easeInOutCubic, essential: true };
   try {
-    S.playing = false; closePopup(); select(null); setView('dispatcher'); setFilter('all');
-    S.tf = 0; A.ack.clear(); A.toasts = []; A.lastIndex = 0;
-    fitLithuania(1200);
-    await at(4000); guard();
-    animateTime(0, i0211, 5000, me);
-    await at(9000); guard();
-    const btn = document.querySelector('#alerts [data-show]');
-    if (btn) { btn.classList.add('pressed'); await at(9350); btn.classList.remove('pressed'); showOnMap(btn.dataset.show); }
-    else select('BF-07');
-    animateTime(i0211, i0212, 900, me);
-    await at(16000); guard();
-    const a = D.anchors.find(x => x.id === 'A05');
-    map.fitBounds([[Math.min(a.lon, theft.lon), Math.min(a.lat, theft.lat)], [Math.max(a.lon, theft.lon), Math.max(a.lat, theft.lat)]],
-      { padding: { top: 330, bottom: 60, left: 160, right: 160 }, duration: 1800, essential: true });
-    await at(17900); guard();
-    openAnchor('A05');
-    await at(20000); guard();
-    closePopup();
-    map.flyTo({ center: [theft.lon, theft.lat], zoom: 16.2, duration: 1500, essential: true });
-    await at(20400); guard();
-    setView('network');
-    await at(23200); guard();
-    setView('dispatcher');
-    await at(24000); guard();
-    await animateTime(i0212, i0222, 1600, me); guard();
-    await at(26300); guard();
-    fitLithuania(3200);
-    await at(30000);
+    // 0–3 s: Lithuania at night, calm; the clock ticks and the camera drifts in slightly
+    S.playing = false; S.autoCam = false; closePopup(); select(null); setView('dispatcher'); setFilter('all');
+    S.tf = idx('02:00:00'); A.ack.clear(); A.toasts = []; A.lastIndex = S.tf; S.regionalLevel = 0;
+    fitLithuania(0);
+    map.easeTo({ zoom: map.getZoom() + 0.12, duration: 3000, ...cubic });
+    S.captionOverride = TOUR.overview.caption;
+    animateTime(idx('02:00:00'), idx('02:03:30'), 3000, me);
+    await at(TOUR.west.at); guard();
+    // 3–10 s: camera to the west; trucks + anchor turn amber together; amber area
+    autoFly('regional', 2600);
+    await animateTime(idx('02:03:30'), idx('02:05:00'), 1500, me); guard();
+    S.captionOverride = TOUR.west.caption;
+    animateTime(idx('02:05:00'), idx('02:07:30'), (TOUR.truckStop.at - 4.5) * 1000, me);
+    await at(TOUR.truckStop.at); guard();
+    // 10–13 s: smooth zoom to the Kaunas A1 truck stop
+    S.captionOverride = null;
+    map.flyTo({ center: [theft.lon, theft.lat], zoom: 15.7, duration: 3000, curve: 1.6, ...cubic });
+    await at(TOUR.slowMotion.at); guard();
+    // 13–23 s: slow motion; BF-07 goes silent, neighbours flash, 200 m bubble, banner
+    S.captionOverride = TOUR.slowMotion.caption;
+    map.easeTo({ zoom: 15.95, duration: 10000, ...cubic });
+    await animateTime(idx('02:07:30'), idx('02:14:00'), (TOUR.verdict.at - TOUR.slowMotion.at) * 1000, me); guard();
+    // 23–30 s: verdict, held (the pulse keeps moving, the camera drifts a little)
+    S.captionOverride = TOUR.verdict.caption;
+    map.easeTo({ zoom: 16.1, duration: 7000, ...cubic });
+    await at(TOUR.end.at);
   } catch (e) { /* stopped with Esc */ }
+  S.captionOverride = null;
   document.body.classList.remove('touring');
   tour = null;
 }
@@ -1208,6 +1252,11 @@ function applyUrlState() {
 }
 
 let lastNow = performance.now();
+const frameErrors = window.frameErrors = [];
+function loop(now) {
+  try { frame(now); } catch (e) { if (frameErrors.length < 20) frameErrors.push(String(e && e.stack || e)); }
+  requestAnimationFrame(loop);   // never let one bad frame stop the page
+}
 function frame(now) {
   const dt = Math.min(100, now - lastNow);
   lastNow = now;
@@ -1217,10 +1266,11 @@ function frame(now) {
   S.regionalLevel = Math.max(0, Math.min(1, S.regionalLevel + (regionalNow ? 1 : -1) * dt / 800));
   updateAlerts(now);
   updateCaption(now);
+  updateEdgeMarker();
   renderUi();
   renderMap(now);
   renderTimeline();
-  requestAnimationFrame(frame);
+
 }
 
 async function start() {
@@ -1237,7 +1287,7 @@ async function start() {
   wire();
   applyUrlState();
   renderScale();
-  requestAnimationFrame(frame);
+  requestAnimationFrame(loop);
   window.__ready = true;
 }
 
