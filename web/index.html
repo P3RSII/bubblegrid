@@ -71,8 +71,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 /* Filter chips between the left panel and the sidebar */
 #chips { position: absolute; z-index: 3; top: 22px; left: 340px; right: calc(var(--side-w) + 48px);
-         display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
-.chip { height: 34px; padding: 0 12px; display: flex; align-items: center; gap: 7px; background: var(--panel);
+         display: flex; flex-wrap: nowrap; justify-content: center; gap: 6px; }
+.chip { height: 34px; padding: 0 clamp(7px, 0.7vw, 12px); flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 7px; background: var(--panel);
         border: 1px solid var(--hair); border-radius: var(--radius); font-size: 13px; font-weight: 500; white-space: nowrap; }
 .chip:hover { border-color: rgba(150, 180, 220, 0.32); }
 .chip.active { background: rgba(150, 180, 220, 0.14); border-color: rgba(232, 238, 246, 0.45); }
@@ -105,8 +105,22 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 #flash.on { animation: flash 1.8s ease-out; }
 @keyframes flash { 0% { opacity: 0; } 12% { opacity: 1; } 35% { opacity: 0.35; } 50% { opacity: 0.9; } 100% { opacity: 0; } }
 
-/* Sidebar: needs attention + incident card */
-#side { top: 96px; right: 24px; bottom: 128px; width: var(--side-w); display: flex; flex-direction: column; overflow: hidden; }
+/* Sidebar: needs attention + incident card; slides off to the right edge */
+#side { top: 96px; right: 24px; bottom: 128px; width: var(--side-w); display: flex; flex-direction: column; overflow: hidden;
+        transition: transform 0.45s cubic-bezier(0.65, 0, 0.35, 1), opacity 0.45s; }
+body.side-collapsed #side { transform: translateX(calc(100% + 40px)); opacity: 0; pointer-events: none; }
+.side-toggle { width: 26px; height: 26px; border: 1px solid var(--hair); border-radius: var(--radius); color: var(--muted);
+               font-size: 15px; line-height: 1; display: grid; place-items: center; }
+.side-toggle:hover { color: var(--text); border-color: rgba(150, 180, 220, 0.32); }
+.side-head .right { display: flex; gap: 10px; align-items: center; }
+#strip { top: 96px; right: 24px; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; cursor: pointer;
+         transform: translateX(calc(100% + 40px)); opacity: 0; pointer-events: none;
+         transition: transform 0.45s cubic-bezier(0.65, 0, 0.35, 1), opacity 0.45s; }
+body.side-collapsed #strip { transform: none; opacity: 1; pointer-events: auto; }
+#strip .sdot { width: 10px; height: 10px; border-radius: 50%; }
+#strip .sdot.dashed { background: none !important; border: 1.5px dashed var(--fault); }
+#strip .sid { font-family: var(--display); font-weight: 600; font-size: 15px; }
+#strip .stext { font-family: var(--display); font-size: 15px; }
 .side-head { display: flex; justify-content: space-between; align-items: baseline; padding: 16px 18px 8px; flex: 0 0 auto; }
 .side-head .title { font-family: var(--display); font-size: 16px; font-weight: 500; }
 .side-head .n { font-family: var(--display); font-size: 13px; color: var(--muted); }
@@ -252,9 +266,14 @@ body.touring, body.touring * { cursor: none !important; }
 <div id="flash"></div>
 
 <div id="side" class="panel">
-  <div class="side-head"><span class="title">Needs attention</span><span class="n" id="attn-n"></span></div>
+  <div class="side-head"><span class="title">Needs attention</span>
+    <span class="right"><span class="n" id="attn-n"></span><button class="side-toggle" id="collapse" aria-label="Hide sidebar">›</button></span></div>
   <div id="list"></div>
   <div id="card"></div>
+</div>
+
+<div id="strip" class="panel" role="button" aria-label="Show sidebar">
+  <span class="sdot"></span><span class="sid"></span><span class="stext"></span><span class="side-toggle">‹</span>
 </div>
 
 <div id="timeline" class="panel">
@@ -374,7 +393,7 @@ const STYLE = {
     { id: 'lt-limb', type: 'line', source: 'lithuania', filter: ['==', ['get', 'kind'], 'outline'],
       layout: { 'line-join': 'round' }, paint: { 'line-color': '#5aa9ff', 'line-width': 1.2, 'line-opacity': 0.85 } },
     { id: 'places', type: 'symbol', source: 'streets', 'source-layer': 'place', minzoom: 10,
-      filter: ['in', ['get', 'class'], ['literal', ['city', 'town', 'village', 'suburb']]],
+      filter: ['in', ['get', 'class'], ['literal', ['city', 'town']]],   // towns only, no villages
       layout: { 'text-field': ['coalesce', ['get', 'name:latin'], ['get', 'name']], 'text-font': ['Noto Sans Regular'],
                 'text-size': ['match', ['get', 'class'], 'city', 13, 'town', 12, 11], 'text-max-width': 8 },
       paint: { 'text-color': '#93a1b5', 'text-opacity': 0.8, 'text-halo-color': '#03060d', 'text-halo-width': 1.2 } },
@@ -707,7 +726,8 @@ function labelEl(key, cls, html, color) {
   return L;
 }
 const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-const UI_PANELS = ['#brand', '#legend', '#topright', '#chips', '#alerts', '#side', '#timeline', '#zoom', '#foot', '.maplibregl-popup'];
+const UI_PANELS = ['#brand', '#legend', '#topright', '#chips', '#alerts', '#side', '#strip', '#timeline', '#zoom', '#foot',
+                   '#caption .cap.on', '#edge', '.maplibregl-popup'];
 
 function layoutLabels(trucks, styles, bubbles, anchorFeatures, sel) {
   for (const L of labelEls.values()) L.used = false;
@@ -716,6 +736,15 @@ function layoutLabels(trucks, styles, bubbles, anchorFeatures, sel) {
   for (const q of UI_PANELS) for (const el of document.querySelectorAll(q)) {
     const r = el.getBoundingClientRect();
     if (r.width && r.height) blocked.push({ x: r.left - 6, y: r.top - 6, w: r.width + 12, h: r.height + 12 });
+  }
+  // Town names drawn by the map (close zoom) are obstacles too, so our labels never cover them.
+  if (map.getZoom() >= 10) {
+    for (const f of map.queryRenderedFeatures({ layers: ['places'] })) {
+      const p = map.project(f.geometry.coordinates);
+      const name = String(f.properties['name:latin'] || f.properties.name || '');
+      const w = name.length * 7 + 10;
+      blocked.push({ x: p.x - w / 2, y: p.y - 10, w, h: 20 });
+    }
   }
   const fits = r => r.x >= 4 && r.y >= 4 && r.x + r.w <= W - 4 && r.y + r.h <= H - 4 && !blocked.some(b => overlaps(r, b));
   const show = (L, r) => { L.el.style.transform = `translate(${Math.round(r.x)}px, ${Math.round(r.y)}px)`; L.el.style.visibility = 'visible'; blocked.push(r); };
@@ -913,8 +942,19 @@ function renderChips(m) {
     const dot = COLORS[f] ? `<span class="dot" style="background:${COLORS[f]}"></span>` : '';
     const text = f === 'all' && S.view === 'network' ? 'All fleets' : label;
     return `<button class="chip${S.filter === f ? ' active' : ''}" data-f="${f}">${dot}${text}<span class="count">${count(f)}</span></button>`;
-  }).join('') + `<span class="chip-note">${S.view === 'network' ? 'all fleets' : 'Baltic Freight'}</span>`;
+  }).join('');
 }
+// Collapsed sidebar: a slim strip with the top incident, e.g. "BF-07 Likely theft, 4 min".
+function renderStrip(m) {
+  const top = topIncident(m), strip = $('#strip');
+  const dot = strip.querySelector('.sdot');
+  dot.className = 'sdot' + (top && (top.silent || top.status === 'fault') ? ' dashed' : '');
+  dot.style.background = top ? COLORS[top.status] : COLORS.normal;
+  dot.style.borderColor = top ? COLORS[top.status] : '';
+  strip.querySelector('.sid').textContent = top ? top.id : 'All clear';
+  strip.querySelector('.stext').textContent = top ? `${top.label}, ${top.minutes} min` : '';
+}
+function setSidebar(collapsed) { document.body.classList.toggle('side-collapsed', collapsed); }
 function renderList(m, sel) {
   const rows = Object.values(m.incidents).filter(c => c.status !== 'normal' && matchesFilter(c.status))
     .sort((a, b) => LIST_ORDER[a.status] - LIST_ORDER[b.status] || b.minutes - a.minutes || a.id.localeCompare(b.id));
@@ -999,7 +1039,7 @@ function renderUi() {
   const key = [m.t, sel, S.pinned, S.filter, S.view, S.anchor].join('|');
   if (key === uiKey) return;
   uiKey = key;
-  renderChips(m); renderList(m, sel); renderCard(m, sel);
+  renderChips(m); renderList(m, sel); renderCard(m, sel); renderStrip(m);
   if (popup && S.anchor) {
     const html = anchorHtml(S.anchor);
     if (popup._html !== html) { popup.setHTML(html); popup._html = html; }
@@ -1214,6 +1254,8 @@ function wire() {
     else if (ack) { A.ack.add(ack.dataset.ack); A.bannerKey = '-'; }
   });
   document.querySelectorAll('.toggle button').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+  $('#collapse').addEventListener('click', () => setSidebar(true));
+  $('#strip').addEventListener('click', () => setSidebar(false));
   $('#play').addEventListener('click', togglePlay);
   $('#zoom-in').addEventListener('click', () => { S.autoCam = false; map.zoomIn({ duration: 400 }); });
   $('#zoom-out').addEventListener('click', () => { S.autoCam = false; map.zoomOut({ duration: 400 }); });
