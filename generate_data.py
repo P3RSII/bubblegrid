@@ -8,10 +8,12 @@ Writes three CSV files to data/:
                       1 = passed, 0 = failed, -1 = cannot be checked)
 
 Truck fields mimic Teltonika trackers:
-  gnss_fix  like AVL 69  (0 = no fix, 1 = fix)
-  jamming   like AVL 318 (0 = none, 1 = noise detected, 2 = jammed)
-When a tracker has no fix it repeats its last known position with speed 0,
-as real trackers do.
+  gnss_status  like AVL 69 GNSS Status (1 = GNSS ON with fix, 2 = GNSS ON without fix)
+  jamming      like AVL 318 (0 = none, 1 = warning, fix kept; 2 = critical, no fix)
+When a tracker has no fix it repeats its last known position. speed_kmh is
+GNSS speed (like AVL 24), so it is 0 without a fix, except for trucks that
+report CAN-bus vehicle speed (BF-07 being driven away, trucks driving
+through regional interference).
 
 Run:  python generate_data.py
 """
@@ -366,7 +368,7 @@ def simulate_trucks(rng):
                 "lon": round(rep_lon, 6),
                 "speed_kmh": round(rep_speed),
                 "ignition": ignition,
-                "gnss_fix": fix,
+                "gnss_status": 1 if fix else 2,   # AVL 69
                 "jamming": jamming,
                 "gsm_online": 1,
             })

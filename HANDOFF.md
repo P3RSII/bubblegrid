@@ -25,13 +25,17 @@ size of the "interference bubble". No new hardware on trucks.
   except inside regional zones) → fault (no fix, no jamming, neighbours
   fine) → jammed but unclear = regional low/medium, never normal → normal.
   Passing trucks that briefly flag 1 stay normal but become evidence.
-- test_classifier.py: 16 tests, all pass.
+- test_classifier.py: 17 tests, all pass.
+- Column gnss_fix renamed to gnss_status with Teltonika AVL 69 values
+  (1 = GNSS ON with fix, 2 = GNSS ON without fix). The classifier reads it
+  as fix / no fix; all verdicts unchanged (night.json identical).
 - export.py → web/data/night.json; web/index.html = dispatcher screen
   (MapLibre, NASA Black Marble night basemap, dark street map on zoom,
   timeline + Play, Dispatcher/Network toggle, anchor 4-check popups,
   "D" key = scripted ~30 s demo tour for screen recording).
 
-## In progress: redesign pass (check what is already done in the code)
+## Redesign pass: done in web/index.html (screenshot pass skipped; D-key
+## tour and click-through not re-checked since the redesign)
 1. Alert system: big theft banner (stays until acknowledged, "Show on
    map"), smaller toasts for spoofing/fault/regional, stacked, max 3.
 2. Map readability: fit tightly to Lithuania, no camera jumps, dim night
@@ -49,9 +53,6 @@ Then screenshots at 02:08, 02:11 (theft banner), 02:12 (BF-07 card zoomed
 to rest stop), 02:18 (regional + spoofing) and fix mismatches.
 
 ## Still to do after that
-- Rename column gnss_fix → gnss_status with Teltonika AVL 69 values
-  (1 = GNSS ON with fix, 2 = GNSS ON without fix); update classifier and
-  tests.
 - Record a 30 s, 1920x1080, 60 fps silent video of the D-key tour (OBS),
   give it to the website team.
 - Commit and push after every working step.

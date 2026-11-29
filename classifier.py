@@ -101,7 +101,8 @@ def load(data_dir=DATA):
             "lon": float(r["lon"]),
             "speed": float(r["speed_kmh"]),
             "ignition": int(r["ignition"]),
-            "fix": int(r["gnss_fix"]),
+            # AVL 69 GNSS Status: 1 = GNSS ON with fix, 2 = GNSS ON without fix
+            "fix": 1 if int(r["gnss_status"]) == 1 else 0,
             "jamming": int(r["jamming"]),
             "gsm": int(r["gsm_online"]),
         })

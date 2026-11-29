@@ -34,6 +34,17 @@ class TestData(unittest.TestCase):
             self.assertEqual((r["osnma_ok"], r["gps_galileo_agree"]), ("0", "0"))
 
 
+class TestGnssStatus(unittest.TestCase):
+    def test_gnss_status_uses_avl69_values(self):
+        with open(generate_data.OUT / "night.csv", encoding="utf-8") as f:
+            rows = list(csv.DictReader(f))
+        self.assertNotIn("gnss_fix", rows[0])
+        self.assertEqual({r["gnss_status"] for r in rows}, {"1", "2"})
+        # BF-12's device fault: GNSS ON without fix (2) from 02:10
+        bf12 = {r["timestamp"][11:]: r["gnss_status"] for r in rows if r["truck_id"] == "BF-12"}
+        self.assertEqual((bf12["02:09:30"], bf12["02:10:00"]), ("1", "2"))
+
+
 class TestTheft(unittest.TestCase):
     def setUp(self):
         self.v, self.areas = classify_at(NIGHT, at("02:12:00"))
